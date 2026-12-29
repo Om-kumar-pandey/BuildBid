@@ -134,6 +134,9 @@ public class MarketplaceBackendApplication {
         @Column(nullable = false, length = 100)
         private String passwordHash;
 
+        @Column(name = "password", nullable = false, length = 255)
+        private String legacyPassword;
+
         @Column(length = 500)
         private String profilePhotoUrl;
 
@@ -226,7 +229,10 @@ public class MarketplaceBackendApplication {
         public void setEmail(String email) { this.email = email; }
         public void setPhone(String phone) { this.phone = phone; }
         public void setLocation(String location) { this.location = location; }
-        public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+        public void setPasswordHash(String passwordHash) {
+            this.passwordHash = passwordHash;
+            this.legacyPassword = passwordHash;
+        }
         public void setProfilePhotoUrl(String profilePhotoUrl) { this.profilePhotoUrl = profilePhotoUrl; }
         public void setRoles(Set<Role> roles) { this.roles = roles; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
