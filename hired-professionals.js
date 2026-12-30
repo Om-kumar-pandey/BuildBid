@@ -71,20 +71,6 @@ function resolveUserRole(user) {
   return "";
 }
 
-function performUnifiedLogout() {
-  const keysToRemove = [
-    "marketplaceToken", "token", "authToken", "marketplaceUser",
-    "currentUser", "customerUser", "loggedInUser", "userData",
-    "buildbid_user", "buildbid_current_user"
-  ];
-  keysToRemove.forEach(k => {
-    localStorage.removeItem(k);
-    sessionStorage.removeItem(k);
-  });
-  sessionStorage.clear();
-  window.location.href = "index.html";
-}
-
 // ============================================================================
 // 2. STATE MANAGEMENT
 // ============================================================================
@@ -403,15 +389,27 @@ window.markAllContractorNotificationsRead = async function () {
 };
 
 function performUnifiedLogout() {
-  localStorage.removeItem('token');
-  localStorage.removeItem('currentUser');
-  localStorage.removeItem('authToken');
-  localStorage.removeItem('marketplaceToken');
-  localStorage.removeItem('customerUser');
-  localStorage.removeItem('buildbid_user');
-  localStorage.removeItem('buildbid_current_user');
+  const localKeys = [
+    "marketplaceToken", "token", "authToken", "jwtToken", "jwt_token",
+    "marketplaceUser", "currentUser", "customerUser", "contractorUser",
+    "loggedInUser", "userData", "buildbid_user", "buildbid_current_user",
+    "customerProjects", "allListedProjects", "customerHireRequests",
+    "projectDraft", "buildbid_contractor_bids", "buildbid_customer_projects",
+    "buildbid_internal_requirements", "buildbid_requirement_draft",
+    "buildbid_pro_avatar_cache", "buildbid_pro_avatar_cache_owner",
+    "buildbid_avatar_sync_signal", "contractorProfilePhotoPreview"
+  ];
+  localKeys.forEach(k => localStorage.removeItem(k));
+  const dynamicKeys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith("buildBidDraft_") || key.startsWith("buildbid_shown_approval_popups_"))) {
+      dynamicKeys.push(key);
+    }
+  }
+  dynamicKeys.forEach(k => localStorage.removeItem(k));
   sessionStorage.clear();
-  window.location.href = 'index.html';
+  window.location.href = "index.html";
 }
 window.performUnifiedLogout = performUnifiedLogout;
 window.logoutUser = performUnifiedLogout;

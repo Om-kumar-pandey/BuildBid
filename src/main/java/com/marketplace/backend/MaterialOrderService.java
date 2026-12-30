@@ -475,7 +475,7 @@ public class MaterialOrderService {
                     if ("DIRECT_MATERIAL".equalsIgnoreCase(mr.getRequestType())
                             && isAcceptedOrderStatus(mr.getStatus())
                             && (mr.getId() == null || !seenMaterialRequestIds.contains(mr.getId()))) {
-                        result.add(mapDirectBuyRequestToOrderCard(mr));
+                        result.add(mapDirectBuyRequestToOrderCard(mr, true));
                         if (mr.getId() != null) {
                             seenMaterialRequestIds.add(mr.getId());
                         }
@@ -494,7 +494,7 @@ public class MaterialOrderService {
         return result;
     }
 
-    private Map<String, Object> mapDirectBuyRequestToOrderCard(MaterialRequest mr) {
+    private Map<String, Object> mapDirectBuyRequestToOrderCard(MaterialRequest mr, boolean includeVerificationCode) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("id", mr.getId());
         String orderCode = mr.getRequestId() != null && !mr.getRequestId().isBlank() ? mr.getRequestId() : ("DMR-" + mr.getId());
@@ -602,7 +602,7 @@ public class MaterialOrderService {
         map.put("state", mr.getState() != null ? mr.getState() : "");
         map.put("pinCode", mr.getPinCode() != null ? mr.getPinCode() : "");
         map.put("specialNotes", mr.getSpecialNotes() != null ? mr.getSpecialNotes() : "");
-        if (mr.getVerificationCode() != null && !mr.getVerificationCode().isBlank()) {
+        if (includeVerificationCode && mr.getVerificationCode() != null && !mr.getVerificationCode().isBlank()) {
             map.put("verificationCode", mr.getVerificationCode());
         }
 
@@ -697,7 +697,7 @@ public class MaterialOrderService {
             if (directBuyRequests != null) {
                 for (MaterialRequest mr : directBuyRequests) {
                     if (isAcceptedDirectBuyStatus(mr.getStatus()) && !seenMrIds.contains(mr.getId())) {
-                        result.add(mapDirectBuyRequestToOrderCard(mr));
+                        result.add(mapDirectBuyRequestToOrderCard(mr, false));
                         seenMrIds.add(mr.getId());
                     }
                 }
@@ -712,7 +712,7 @@ public class MaterialOrderService {
                     if ("ACCEPTED".equalsIgnoreCase(action.getStatus()) && action.getMaterialRequest() != null) {
                         MaterialRequest mr = action.getMaterialRequest();
                         if (!seenMrIds.contains(mr.getId())) {
-                            result.add(mapDirectBuyRequestToOrderCard(mr));
+                            result.add(mapDirectBuyRequestToOrderCard(mr, false));
                             seenMrIds.add(mr.getId());
                         }
                     }
@@ -1491,15 +1491,18 @@ public class MaterialOrderService {
                     throw new SecurityException("Access denied. Only the fulfilling seller can mark order as DELIVERED.");
                 }
 
-                // Strictly validate confirmation code if order has a verification code assigned
+                // Fail-closed delivery verification code check
                 String expectedCode = order.getVerificationCode();
-                if (expectedCode != null && !expectedCode.isBlank()) {
-                    if (verificationCode == null || verificationCode.trim().isBlank()) {
-                        throw new IllegalArgumentException("Delivery verification code is required to mark order as DELIVERED. / डिलीवरी सत्यापन कोड आवश्यक है।");
-                    }
-                    if (!expectedCode.trim().equalsIgnoreCase(verificationCode.trim())) {
-                        throw new IllegalArgumentException("Invalid delivery verification code. / अमान्य डिलीवरी सत्यापन कोड।");
-                    }
+                if (expectedCode == null || expectedCode.isBlank()) {
+                    throw new IllegalStateException("Order lacks a configured delivery verification code for confirmation.");
+                }
+                if (verificationCode == null || verificationCode.trim().isBlank()) {
+                    throw new IllegalArgumentException("Delivery verification code is required to mark order as DELIVERED. / डिलीवरी सत्यापन कोड आवश्यक है।");
+                }
+                if (!java.security.MessageDigest.isEqual(
+                        expectedCode.trim().toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        verificationCode.trim().toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                    throw new IllegalArgumentException("Invalid delivery verification code. / अमान्य डिलीवरी सत्यापन कोड।");
                 }
 
                 order.setOrderStatus("DELIVERED");

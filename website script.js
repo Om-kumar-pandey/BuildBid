@@ -38,6 +38,29 @@ function getCleanToken() {
     return token;
 }
 
+function clearBuildBidAccountCaches() {
+    const localKeys = [
+        "marketplaceToken", "token", "authToken", "jwtToken", "jwt_token",
+        "marketplaceUser", "currentUser", "customerUser", "contractorUser",
+        "loggedInUser", "userData", "buildbid_user", "buildbid_current_user",
+        "customerProjects", "allListedProjects", "customerHireRequests",
+        "projectDraft", "buildbid_contractor_bids", "buildbid_customer_projects",
+        "buildbid_internal_requirements", "buildbid_requirement_draft",
+        "buildbid_pro_avatar_cache", "buildbid_pro_avatar_cache_owner",
+        "buildbid_avatar_sync_signal", "contractorProfilePhotoPreview"
+    ];
+    localKeys.forEach(k => localStorage.removeItem(k));
+    const dynamicKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("buildBidDraft_") || key.startsWith("buildbid_shown_approval_popups_"))) {
+            dynamicKeys.push(key);
+        }
+    }
+    dynamicKeys.forEach(k => localStorage.removeItem(k));
+    sessionStorage.clear();
+}
+
 function resolvePath(fileName) {
     return encodeURI(fileName);
 }
@@ -1345,6 +1368,16 @@ if (loginForm) {
                 return;
             }
 
+            // Clear any stale previous-account caches before storing the new authenticated session
+            // while preserving pre-login pending redirect / role-routing metadata.
+            const savedPendingRedirect = sessionStorage.getItem("pendingRedirect");
+            const savedPendingRoles = sessionStorage.getItem("pendingRequiredRoles");
+            const savedPendingTitle = sessionStorage.getItem("pendingFeatureTitle");
+            clearBuildBidAccountCaches();
+            if (savedPendingRedirect !== null) sessionStorage.setItem("pendingRedirect", savedPendingRedirect);
+            if (savedPendingRoles !== null) sessionStorage.setItem("pendingRequiredRoles", savedPendingRoles);
+            if (savedPendingTitle !== null) sessionStorage.setItem("pendingFeatureTitle", savedPendingTitle);
+
             const token = data.token || data.accessToken || data.jwt || "";
             if (token) {
                 localStorage.setItem("marketplaceToken", token);
@@ -1602,6 +1635,16 @@ if (signupForm) {
                     console.warn("Auto-login error:", autoLoginErr && autoLoginErr.name ? autoLoginErr.name : "NetworkError");
                 }
             }
+
+            // Clear any stale previous-account caches before storing the new authenticated session
+            // while preserving pre-login pending redirect / role-routing metadata.
+            const savedPendingRedirect = sessionStorage.getItem("pendingRedirect");
+            const savedPendingRoles = sessionStorage.getItem("pendingRequiredRoles");
+            const savedPendingTitle = sessionStorage.getItem("pendingFeatureTitle");
+            clearBuildBidAccountCaches();
+            if (savedPendingRedirect !== null) sessionStorage.setItem("pendingRedirect", savedPendingRedirect);
+            if (savedPendingRoles !== null) sessionStorage.setItem("pendingRequiredRoles", savedPendingRoles);
+            if (savedPendingTitle !== null) sessionStorage.setItem("pendingFeatureTitle", savedPendingTitle);
 
             if (token) {
                 localStorage.setItem("marketplaceToken", token);

@@ -258,8 +258,9 @@ public class MaterialOrderLifecycleSystemTest {
     @Test
     public void test04_OutForDeliveryToDeliveredSucceeds() {
         sampleOrder.setOrderStatus("OUT_FOR_DELIVERY");
+        sampleOrder.setVerificationCode("BB-ORD-200100");
 
-        MaterialOrder updated = materialOrderService.updateOrderStatus(2001L, "DELIVERED", seller1);
+        MaterialOrder updated = materialOrderService.updateOrderStatus(2001L, "DELIVERED", "BB-ORD-200100", seller1);
 
         assertEquals("DELIVERED", updated.getOrderStatus());
         assertEquals("DELIVERED", updated.getDeliveryStatus());
@@ -805,6 +806,8 @@ public class MaterialOrderLifecycleSystemTest {
     // Test 36: Unified status endpoint works for all valid transitions
     @Test
     public void test36_UnifiedStatusEndpointWorksForAllValidTransitions() {
+        sampleOrder.setVerificationCode("BB-ORD-200100");
+
         ResponseEntity<?> r1 = materialOrderController.updateOrderStatus(2001L, Map.of("status", "PROCESSING"), authSeller1);
         assertEquals(HttpStatus.OK, r1.getStatusCode());
 
@@ -814,7 +817,7 @@ public class MaterialOrderLifecycleSystemTest {
         ResponseEntity<?> r3 = materialOrderController.updateOrderStatus(2001L, Map.of("status", "OUT_FOR_DELIVERY"), authSeller1);
         assertEquals(HttpStatus.OK, r3.getStatusCode());
 
-        ResponseEntity<?> r4 = materialOrderController.updateOrderStatus(2001L, Map.of("status", "DELIVERED"), authSeller1);
+        ResponseEntity<?> r4 = materialOrderController.updateOrderStatus(2001L, Map.of("status", "DELIVERED", "verificationCode", "BB-ORD-200100"), authSeller1);
         assertEquals(HttpStatus.OK, r4.getStatusCode());
 
         ResponseEntity<?> r5 = materialOrderController.updateOrderStatus(2001L, Map.of("status", "COMPLETED"), authCustomerA);

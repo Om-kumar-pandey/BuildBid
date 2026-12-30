@@ -1411,18 +1411,25 @@ async function submitBid() {
 }
 
 function logoutUser() {
-  localStorage.removeItem("currentUser");
-  localStorage.removeItem("marketplaceToken");
-  localStorage.removeItem("marketplaceUser");
-  localStorage.removeItem("token");
-  localStorage.removeItem("authToken");
-  localStorage.removeItem("customerUser");
-  localStorage.removeItem("buildbid_user");
-  localStorage.removeItem("buildbid_current_user");
-  sessionStorage.removeItem("currentUser");
-  sessionStorage.removeItem("token");
-  sessionStorage.removeItem("pendingRedirect");
-  sessionStorage.removeItem("userData");
+  const localKeys = [
+    "marketplaceToken", "token", "authToken", "jwtToken", "jwt_token",
+    "marketplaceUser", "currentUser", "customerUser", "contractorUser",
+    "loggedInUser", "userData", "buildbid_user", "buildbid_current_user",
+    "customerProjects", "allListedProjects", "customerHireRequests",
+    "projectDraft", "buildbid_contractor_bids", "buildbid_customer_projects",
+    "buildbid_internal_requirements", "buildbid_requirement_draft",
+    "buildbid_pro_avatar_cache", "buildbid_pro_avatar_cache_owner",
+    "buildbid_avatar_sync_signal", "contractorProfilePhotoPreview"
+  ];
+  localKeys.forEach(k => localStorage.removeItem(k));
+  const dynamicKeys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith("buildBidDraft_") || key.startsWith("buildbid_shown_approval_popups_"))) {
+      dynamicKeys.push(key);
+    }
+  }
+  dynamicKeys.forEach(k => localStorage.removeItem(k));
   sessionStorage.clear();
   showLogoutToast(() => {
     window.location.href = "index.html";

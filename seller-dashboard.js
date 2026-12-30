@@ -91,18 +91,25 @@ function isSellerRole(role) {
 }
 
 function logoutSeller() {
-    localStorage.removeItem("marketplaceToken");
-    localStorage.removeItem("token");
-    localStorage.removeItem("authToken");
-    localStorage.removeItem("marketplaceUser");
-    localStorage.removeItem("currentUser");
-    localStorage.removeItem("customerUser");
-    localStorage.removeItem("buildbid_user");
-    localStorage.removeItem("buildbid_current_user");
-    sessionStorage.removeItem("token");
-    sessionStorage.removeItem("currentUser");
-    sessionStorage.removeItem("pendingRedirect");
-    sessionStorage.removeItem("userData");
+    const localKeys = [
+        "marketplaceToken", "token", "authToken", "jwtToken", "jwt_token",
+        "marketplaceUser", "currentUser", "customerUser", "contractorUser",
+        "loggedInUser", "userData", "buildbid_user", "buildbid_current_user",
+        "customerProjects", "allListedProjects", "customerHireRequests",
+        "projectDraft", "buildbid_contractor_bids", "buildbid_customer_projects",
+        "buildbid_internal_requirements", "buildbid_requirement_draft",
+        "buildbid_pro_avatar_cache", "buildbid_pro_avatar_cache_owner",
+        "buildbid_avatar_sync_signal", "contractorProfilePhotoPreview"
+    ];
+    localKeys.forEach(k => localStorage.removeItem(k));
+    const dynamicKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && (key.startsWith("buildBidDraft_") || key.startsWith("buildbid_shown_approval_popups_"))) {
+            dynamicKeys.push(key);
+        }
+    }
+    dynamicKeys.forEach(k => localStorage.removeItem(k));
     sessionStorage.clear();
     showLogoutToast(() => {
         window.location.href = "index.html";
@@ -1145,14 +1152,11 @@ function openMaterialRequestModal(requestId) {
             if (transportEl) transportEl.innerText = mr.transportationCost ? '₹' + Number(mr.transportationCost).toLocaleString('en-IN') : '₹0';
             if (estTotalEl) estTotalEl.innerText = mr.estimatedTotal ? '₹' + Number(mr.estimatedTotal).toLocaleString('en-IN') : '₹0';
             if (verCodeEl) {
-                if (mr.verificationCode) {
-                    verCodeEl.innerText = 'Code: ' + mr.verificationCode;
-                    verCodeEl.classList.remove('hidden');
-                } else if (mr.status === 'ACCEPTED' || mr.status === 'ORDER_ACCEPTED') {
+                if (mr.status === 'ACCEPTED' || mr.status === 'ORDER_ACCEPTED') {
                     verCodeEl.innerText = 'Order Accepted';
                     verCodeEl.classList.remove('hidden');
                 } else {
-                    verCodeEl.innerText = 'Verification Code on Accept';
+                    verCodeEl.innerText = 'Verification Code Required on Delivery';
                     verCodeEl.classList.remove('hidden');
                 }
             }

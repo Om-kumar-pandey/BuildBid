@@ -719,7 +719,6 @@ public class DirectBuyController {
         resp.put("sellerStatus", "ACCEPTED");
         resp.put("statusEn", "Order Accepted");
         resp.put("statusHi", "ऑर्डर स्वीकार किया गया");
-        resp.put("verificationCode", saved.getVerificationCode());
         if (createdOrder != null) {
             resp.put("orderId", createdOrder.getOrderCode());
             resp.put("orderCode", createdOrder.getOrderCode());
@@ -860,16 +859,24 @@ public class DirectBuyController {
             ));
         }
 
-        if ("DELIVERED".equals(normalizedTarget)) {
+        if ("DELIVERED".equals(normalizedTarget) && !"DELIVERED".equals(normalizedCurrent)) {
             String expectedCode = req.getVerificationCode();
-            if (expectedCode != null && !expectedCode.isBlank()) {
-                if (verificationCode != null && !verificationCode.isBlank()) {
-                    if (!expectedCode.trim().equalsIgnoreCase(verificationCode.trim())) {
-                        return ResponseEntity.badRequest().body(Map.of(
-                                "error", "Invalid delivery verification code. / अमान्य डिलीवरी सत्यापन कोड।"
-                        ));
-                    }
-                }
+            if (expectedCode == null || expectedCode.isBlank()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                        "error", "Order lacks a configured delivery verification code for confirmation."
+                ));
+            }
+            if (verificationCode == null || verificationCode.trim().isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "Delivery verification code is required to mark order as DELIVERED. / डिलीवरी सत्यापन कोड आवश्यक है।"
+                ));
+            }
+            if (!java.security.MessageDigest.isEqual(
+                    expectedCode.trim().toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    verificationCode.trim().toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "Invalid delivery verification code. / अमान्य डिलीवरी सत्यापन कोड।"
+                ));
             }
         }
 

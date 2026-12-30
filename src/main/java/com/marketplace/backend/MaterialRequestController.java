@@ -746,7 +746,6 @@ public class MaterialRequestController {
         resp.put("sellerStatus", "ACCEPTED");
         resp.put("statusEn", "Order Accepted");
         resp.put("statusHi", "ऑर्डर स्वीकार किया गया");
-        resp.put("verificationCode", saved.getVerificationCode());
         if (createdOrder != null) {
             resp.put("orderId", createdOrder.getOrderCode());
             resp.put("orderCode", createdOrder.getOrderCode());
@@ -914,35 +913,65 @@ public class MaterialRequestController {
             return ResponseEntity.badRequest().body(Map.of("error", "Status is required"));
         }
 
-        if ("DIRECT_MATERIAL".equalsIgnoreCase(req.getRequestType())) {
-            String principal = authentication.getName();
-            Optional<MarketplaceBackendApplication.MarketplaceUser> sellerOpt =
-                    userRepository.findByEmail(principal).or(() -> userRepository.findByUsername(principal));
-            if (sellerOpt.isEmpty()) {
-                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Seller account not found"));
-            }
-            MarketplaceBackendApplication.MarketplaceUser seller = sellerOpt.get();
-            if (!hasSellerRole(seller)) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("error", "Access denied: Only registered material sellers can update order status."));
-            }
-            if (req.getTargetSeller() == null || !req.getTargetSeller().getId().equals(seller.getId())) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("error", "Forbidden: Not your direct material order."));
-            }
+        if (!"DIRECT_MATERIAL".equalsIgnoreCase(req.getRequestType())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Status updates for non-direct material requests are not permitted via this endpoint."));
+        }
 
-            String rawCurrent = req.getStatus() != null ? req.getStatus().trim().toUpperCase() : "WAITING_FOR_ACCEPTANCE";
-            String normalizedCurrent = normalizeOrderStatus(rawCurrent);
-            String normalizedTarget = normalizeOrderStatus(newStatus);
+        String principal = authentication.getName();
+        Optional<MarketplaceBackendApplication.MarketplaceUser> sellerOpt =
+                userRepository.findByEmail(principal).or(() -> userRepository.findByUsername(principal));
+        if (sellerOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", "Seller account not found"));
+        }
+        MarketplaceBackendApplication.MarketplaceUser seller = sellerOpt.get();
+        if (!hasSellerRole(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Access denied: Only registered material sellers can update order status."));
+        }
+        if (req.getTargetSeller() == null || !req.getTargetSeller().getId().equals(seller.getId())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Not your direct material order."));
+        }
 
-            if (!isValidOrderTransition(normalizedCurrent, normalizedTarget)) {
-                return ResponseEntity.badRequest().body(Map.of(
-                        "error", "Invalid status transition from " + rawCurrent + " to " + newStatus + ".",
-                        "message", "Invalid status transition from " + rawCurrent + " to " + newStatus + "."
+        String rawCurrent = req.getStatus() != null ? req.getStatus().trim().toUpperCase() : "WAITING_FOR_ACCEPTANCE";
+        String normalizedCurrent = normalizeOrderStatus(rawCurrent);
+        String normalizedTarget = normalizeOrderStatus(newStatus);
+
+        if (!isValidOrderTransition(normalizedCurrent, normalizedTarget)) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Invalid status transition from " + rawCurrent + " to " + newStatus + ".",
+                    "message", "Invalid status transition from " + rawCurrent + " to " + newStatus + "."
+            ));
+        }
+
+        if ("DELIVERED".equals(normalizedTarget) && !"DELIVERED".equals(normalizedCurrent)) {
+            String expectedCode = req.getVerificationCode();
+            if (expectedCode == null || expectedCode.isBlank()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                        "error", "Order lacks a configured delivery verification code for confirmation."
                 ));
             }
-            newStatus = normalizedTarget;
+            String submittedCode = null;
+            if (payload.get("verificationCode") != null) {
+                submittedCode = payload.get("verificationCode").toString().trim();
+            } else if (payload.get("code") != null) {
+                submittedCode = payload.get("code").toString().trim();
+            }
+            if (submittedCode == null || submittedCode.isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "Delivery verification code is required to mark order as DELIVERED. / डिलीवरी सत्यापन कोड आवश्यक है।"
+                ));
+            }
+            if (!java.security.MessageDigest.isEqual(
+                    expectedCode.trim().toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                    submittedCode.toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
+                return ResponseEntity.badRequest().body(Map.of(
+                        "error", "Invalid delivery verification code. / अमान्य डिलीवरी सत्यापन कोड।"
+                ));
+            }
         }
+        newStatus = normalizedTarget;
 
         req.setStatus(newStatus);
         req.setUpdatedAt(LocalDateTime.now());
@@ -1004,7 +1033,12 @@ public class MaterialRequestController {
         map.put("transportationCost", req.getTransportationCost());
         map.put("materialAmount", req.getMaterialAmount());
         map.put("estimatedTotal", req.getEstimatedTotal());
-        map.put("verificationCode", req.getVerificationCode() != null ? req.getVerificationCode() : "");
+        boolean isBuyerCaller = caller != null
+                && req.getBuyer() != null
+                && req.getBuyer().getId().equals(caller.getId());
+        if (isBuyerCaller && req.getVerificationCode() != null && !req.getVerificationCode().isBlank()) {
+            map.put("verificationCode", req.getVerificationCode());
+        }
         map.put("specialNotes", req.getSpecialNotes() != null ? req.getSpecialNotes() : "");
 
         LocalDateTime createdAt = req.getCreatedAt() != null ? req.getCreatedAt() : LocalDateTime.now(IST_ZONE);

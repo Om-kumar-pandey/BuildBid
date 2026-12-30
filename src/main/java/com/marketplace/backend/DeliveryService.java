@@ -259,7 +259,9 @@ public class DeliveryService {
         String cleanProvided = providedCode.trim();
         String cleanExpected = expectedCode.trim();
 
-        if (!cleanProvided.equalsIgnoreCase(cleanExpected)) {
+        if (!java.security.MessageDigest.isEqual(
+                cleanExpected.toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                cleanProvided.toUpperCase().getBytes(java.nio.charset.StandardCharsets.UTF_8))) {
             log.warn("Delivery confirmation code mismatch for Delivery [id={}], Order [code={}].", delivery.getId(), order.getOrderCode());
             throw new IllegalArgumentException("Invalid delivery verification code. / अमान्य डिलीवरी सत्यापन कोड।");
         }
@@ -399,7 +401,7 @@ public class DeliveryService {
             }
         }
         List<Delivery> list = deliveryRepository.findBySellerId(seller.getId());
-        return list.stream().map(this::toResponseMap).collect(Collectors.toList());
+        return list.stream().map(d -> toResponseMap(d, false)).collect(Collectors.toList());
     }
 
     /**
@@ -429,7 +431,7 @@ public class DeliveryService {
             }
         }
         List<Delivery> list = deliveryRepository.findByBuyerId(buyer.getId());
-        return list.stream().map(this::toResponseMap).collect(Collectors.toList());
+        return list.stream().map(d -> toResponseMap(d, true)).collect(Collectors.toList());
     }
 
     /**
@@ -588,6 +590,10 @@ public class DeliveryService {
     }
 
     public Map<String, Object> toResponseMap(Delivery delivery) {
+        return toResponseMap(delivery, false);
+    }
+
+    public Map<String, Object> toResponseMap(Delivery delivery, boolean includeVerificationCode) {
         if (delivery == null) return Collections.emptyMap();
 
         Map<String, Object> map = new LinkedHashMap<>();
@@ -623,7 +629,7 @@ public class DeliveryService {
                 map.put("sellerId", order.getSeller().getId());
                 map.put("sellerName", order.getSeller().getName());
             }
-            if (order.getVerificationCode() != null) {
+            if (includeVerificationCode && order.getVerificationCode() != null && !order.getVerificationCode().isBlank()) {
                 map.put("verificationCode", order.getVerificationCode());
             }
 

@@ -254,15 +254,7 @@ async function fetchExistingProjectData(projectId) {
       return;
     }
   } catch (error) {
-    console.warn("Local storage check fallback:", error);
-  }
-
-  const localList = JSON.parse(localStorage.getItem("allListedProjects") || "[]");
-  const localProj = localList.find(p => p.id === projectId);
-  if (localProj) {
-    projectState.projectType = localProj.category;
-    renderProjectSpecificSections(localProj.category);
-    recalculateDynamicEstimates();
+    console.warn("Project fetch failed:", error);
   }
 }
 
@@ -3306,46 +3298,9 @@ async function submitProject() {
 }
 
 function saveLocalProject(p) {
-  const customerList = JSON.parse(localStorage.getItem("customerProjects") || "[]");
-  const globalProjects = JSON.parse(localStorage.getItem("allListedProjects") || "[]");
-
-  const projectRecord = {
-    id: p.id || p.projectId || ("PRJ-" + Date.now()),
-    projectId: p.projectId || p.id || ("PRJ-" + Date.now()),
-    title: p.projectTitle,
-    category: p.projectType,
-    customerName: JSON.parse(localStorage.getItem("currentUser") || "{}").name || "Customer",
-    location: `${p.location.city || 'Greater Noida'}, ${p.location.state || 'UP'}`,
-    address: p.location.address || "Complete site address provided",
-    pincode: p.location.pincode,
-    description: p.description || "",
-    totalArea: p.totalArea,
-    qualityTier: p.qualityTier,
-    budgetRange: `₹${(p.budget.min/100000).toFixed(1)}L - ₹${(p.budget.max/100000).toFixed(1)}L`,
-    targetDate: p.timeline.startDate,
-    status: "OPEN FOR BIDS",
-    postedDate: "Just now",
-    hasBasement: p.hasBasement || false,
-    basementDetails: p.basementDetails || null,
-    fullBasementParking: p.fullBasementParking || (p.basementDetails ? Boolean(p.basementDetails.fullBasementParking) : false),
-    floors: p.floors || [],
-    scopeOfWork: p.scopeOfWork || [],
-    renovationAreas: p.renovationAreas || [],
-    renovScope: p.renovScope || [],
-    extensionDetails: p.extensionDetails || {},
-    interiorRooms: p.rooms || {},
-    interiorScope: p.scope || [],
-    interiorPreferences: p.interiorPreferences || {},
-    commercial: p.commercial || {},
-    industrial: p.industrial || {},
-    customDetails: p.custom || {}
-  };
-
-  customerList.unshift(projectRecord);
-  globalProjects.unshift(projectRecord);
-
-  localStorage.setItem("customerProjects", JSON.stringify(customerList));
-  localStorage.setItem("allListedProjects", JSON.stringify(globalProjects));
+  // Intentionally do not store project payloads in unscoped localStorage keys
+  // to prevent cross-account project data leakage. Cloud MySQL is the source of truth.
+  void p;
 }
 
 /* =========================================================

@@ -461,7 +461,7 @@ public class SellerMaterialRequestAcceptDeclineTest {
         assertEquals("ACCEPTED", body.get("status"));
         assertEquals("ACCEPTED", body.get("sellerStatus"));
         assertEquals("ORD-2026-00301", body.get("orderCode"));
-        assertNotNull(body.get("verificationCode"));
+        assertNull(body.get("verificationCode"));
 
         // Verify all 3 entities persisted in coherent transaction
         ArgumentCaptor<MaterialRequest> reqCaptor = ArgumentCaptor.forClass(MaterialRequest.class);

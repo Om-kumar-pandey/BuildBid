@@ -383,7 +383,7 @@ public class SellerDirectBuyOrdersIntegrationTest {
         assertEquals(950L, card.get("backendId"));
         assertEquals("18 Oct 2026", card.get("expectedDeliveryDate"));
         assertEquals("Flat 402, Tower 3, Noida, UP", card.get("deliveryAddress"));
-        assertEquals("BB-DM-123456", card.get("verificationCode"));
+        assertNull(card.get("verificationCode"));
         assertEquals(39500.0, card.get("totalAmount"));
 
         @SuppressWarnings("unchecked")
@@ -427,7 +427,7 @@ public class SellerDirectBuyOrdersIntegrationTest {
         assertEquals("OUT_FOR_DELIVERY", mr.getStatus());
 
         // 4. OUT_FOR_DELIVERY -> DELIVERED
-        ResponseEntity<?> r4 = directBuyController.updateDirectBuyStatus(1001L, Map.of("status", "DELIVERED"), authSeller);
+        ResponseEntity<?> r4 = directBuyController.updateDirectBuyStatus(1001L, Map.of("status", "DELIVERED", "verificationCode", "BB-DM-123456"), authSeller);
         assertEquals(HttpStatus.OK, r4.getStatusCode());
         assertEquals("DELIVERED", mr.getStatus());
     }

@@ -335,7 +335,8 @@ public class DirectMaterialPurchaseAcceptanceTest {
         assertEquals("ACCEPTED", body.get("status"));
         assertEquals("Order Accepted", body.get("statusEn"));
         assertEquals("DMR-1001", body.get("requestId"));
-        assertNotNull(body.get("verificationCode"));
+        assertNull(body.get("verificationCode"), "Seller acceptance response must not expose buyer verificationCode");
+        assertNotNull(directReq.getVerificationCode(), "Buyer verificationCode must still be persisted on the request");
 
         // Verify targeted notification sent to buyer
         verify(notificationService, times(1)).createNotification(
@@ -519,6 +520,7 @@ public class DirectMaterialPurchaseAcceptanceTest {
         directReq.setRequestType("DIRECT_MATERIAL");
         directReq.setTargetSeller(sellerUser);
         directReq.setStatus("ORDER_ACCEPTED");
+        directReq.setVerificationCode("BB-DM-300100");
 
         when(materialRequestRepository.findById(3001L)).thenReturn(Optional.of(directReq));
         when(materialRequestRepository.save(any(MaterialRequest.class))).thenAnswer(inv -> inv.getArgument(0));
@@ -539,7 +541,7 @@ public class DirectMaterialPurchaseAcceptanceTest {
         assertEquals("OUT_FOR_DELIVERY", directReq.getStatus());
 
         // 4. OUT_FOR_DELIVERY -> DELIVERED
-        ResponseEntity<?> delResp = directBuyController.updateDirectBuyStatus(3001L, Map.of("status", "DELIVERED"), authSeller);
+        ResponseEntity<?> delResp = directBuyController.updateDirectBuyStatus(3001L, Map.of("status", "DELIVERED", "verificationCode", "BB-DM-300100"), authSeller);
         assertEquals(HttpStatus.OK, delResp.getStatusCode());
         assertEquals("DELIVERED", directReq.getStatus());
     }

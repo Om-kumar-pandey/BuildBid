@@ -37,15 +37,26 @@ function getCleanToken() {
 }
 
 function performSelectiveLogout() {
-  localStorage.removeItem("marketplaceToken");
-  localStorage.removeItem("token");
-  localStorage.removeItem("authToken");
-  localStorage.removeItem("marketplaceUser");
-  localStorage.removeItem("currentUser");
-  localStorage.removeItem("customerUser");
-  localStorage.removeItem("buildbid_user");
-  sessionStorage.removeItem("pendingRedirect");
-  sessionStorage.removeItem("userData");
+  const localKeys = [
+    "marketplaceToken", "token", "authToken", "jwtToken", "jwt_token",
+    "marketplaceUser", "currentUser", "customerUser", "contractorUser",
+    "loggedInUser", "userData", "buildbid_user", "buildbid_current_user",
+    "customerProjects", "allListedProjects", "customerHireRequests",
+    "projectDraft", "buildbid_contractor_bids", "buildbid_customer_projects",
+    "buildbid_internal_requirements", "buildbid_requirement_draft",
+    "buildbid_pro_avatar_cache", "buildbid_pro_avatar_cache_owner",
+    "buildbid_avatar_sync_signal", "contractorProfilePhotoPreview"
+  ];
+  localKeys.forEach(k => localStorage.removeItem(k));
+  const dynamicKeys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith("buildBidDraft_") || key.startsWith("buildbid_shown_approval_popups_"))) {
+      dynamicKeys.push(key);
+    }
+  }
+  dynamicKeys.forEach(k => localStorage.removeItem(k));
+  sessionStorage.clear();
 }
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -101,6 +112,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     const response = await fetch(`${API_BASE_URL}/api/me`, {
       headers: { "Authorization": `Bearer ${token}` }
     });
+
+    if (response.status === 401) {
+      performSelectiveLogout();
+      window.location.href = "index.html";
+      return;
+    }
 
     if (response.ok) {
       const liveUserData = await response.json();
@@ -189,17 +206,33 @@ document.addEventListener("DOMContentLoaded", async () => {
       console.warn("Customer profile fetch failed:", profErr);
     }
 
-    // Fetch actual project count from database for 'Projects Posted'
+  } catch (err) {
+    console.warn("Backend sync failed, using cached data.", err);
+  }
+
+  // Fetch actual project count independently so profile/me errors cannot block it
+  try {
     let projResponse = await fetch(`${API_BASE_URL}/api/customer/projects`, {
       method: "GET",
       headers: { "Authorization": `Bearer ${token}` }
     });
+
+    if (projResponse.status === 401) {
+      performSelectiveLogout();
+      window.location.href = "index.html";
+      return;
+    }
 
     if (!projResponse.ok && projResponse.status === 404) {
       projResponse = await fetch(`${API_BASE_URL}/api/projects`, {
         method: "GET",
         headers: { "Authorization": `Bearer ${token}` }
       });
+      if (projResponse.status === 401) {
+        performSelectiveLogout();
+        window.location.href = "index.html";
+        return;
+      }
     }
 
     if (projResponse.ok) {
@@ -212,9 +245,8 @@ document.addEventListener("DOMContentLoaded", async () => {
         localStorage.setItem("customerUser", JSON.stringify(user));
       }
     }
-
-  } catch (err) {
-    console.warn("Backend sync failed, using cached data.", err);
+  } catch (projErr) {
+    console.warn("Project count fetch failed:", projErr);
   }
 
   // 3. Connect Edit Profile button to customer-profile-edit.html

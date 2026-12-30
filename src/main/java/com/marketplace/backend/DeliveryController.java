@@ -84,7 +84,10 @@ public class DeliveryController {
 
         try {
             Delivery delivery = deliveryService.getDeliveryById(id, user);
-            return ResponseEntity.ok(deliveryService.toResponseMap(delivery));
+            boolean isBuyerOwner = delivery.getMaterialOrder() != null
+                    && delivery.getMaterialOrder().getBuyer() != null
+                    && delivery.getMaterialOrder().getBuyer().getId().equals(user.getId());
+            return ResponseEntity.ok(deliveryService.toResponseMap(delivery, isBuyerOwner));
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
         } catch (SecurityException e) {
@@ -107,7 +110,10 @@ public class DeliveryController {
 
         try {
             Delivery delivery = deliveryService.getDeliveryByOrderId(orderId, user);
-            return ResponseEntity.ok(deliveryService.toResponseMap(delivery));
+            boolean isBuyerOwner = delivery.getMaterialOrder() != null
+                    && delivery.getMaterialOrder().getBuyer() != null
+                    && delivery.getMaterialOrder().getBuyer().getId().equals(user.getId());
+            return ResponseEntity.ok(deliveryService.toResponseMap(delivery, isBuyerOwner));
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
         } catch (SecurityException e) {
@@ -152,7 +158,7 @@ public class DeliveryController {
 
         try {
             Delivery updated = deliveryService.updateDeliveryStatus(id, targetStatus, verificationCode, notes, reason, user);
-            return ResponseEntity.ok(deliveryService.toResponseMap(updated));
+            return ResponseEntity.ok(deliveryService.toResponseMap(updated, false));
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
         } catch (SecurityException e) {
@@ -187,7 +193,7 @@ public class DeliveryController {
 
         try {
             Delivery updated = deliveryService.updateDeliveryDetails(id, body != null ? body : Collections.emptyMap(), user);
-            return ResponseEntity.ok(deliveryService.toResponseMap(updated));
+            return ResponseEntity.ok(deliveryService.toResponseMap(updated, false));
         } catch (NoSuchElementException e) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", e.getMessage()));
         } catch (SecurityException e) {

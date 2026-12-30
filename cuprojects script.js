@@ -37,15 +37,26 @@ function getCleanToken() {
 }
 
 function performSelectiveLogout() {
-  localStorage.removeItem("marketplaceToken");
-  localStorage.removeItem("token");
-  localStorage.removeItem("authToken");
-  localStorage.removeItem("marketplaceUser");
-  localStorage.removeItem("currentUser");
-  localStorage.removeItem("customerUser");
-  localStorage.removeItem("buildbid_user");
-  sessionStorage.removeItem("pendingRedirect");
-  sessionStorage.removeItem("userData");
+  const localKeys = [
+    "marketplaceToken", "token", "authToken", "jwtToken", "jwt_token",
+    "marketplaceUser", "currentUser", "customerUser", "contractorUser",
+    "loggedInUser", "userData", "buildbid_user", "buildbid_current_user",
+    "customerProjects", "allListedProjects", "customerHireRequests",
+    "projectDraft", "buildbid_contractor_bids", "buildbid_customer_projects",
+    "buildbid_internal_requirements", "buildbid_requirement_draft",
+    "buildbid_pro_avatar_cache", "buildbid_pro_avatar_cache_owner",
+    "buildbid_avatar_sync_signal", "contractorProfilePhotoPreview"
+  ];
+  localKeys.forEach(k => localStorage.removeItem(k));
+  const dynamicKeys = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && (key.startsWith("buildBidDraft_") || key.startsWith("buildbid_shown_approval_popups_"))) {
+      dynamicKeys.push(key);
+    }
+  }
+  dynamicKeys.forEach(k => localStorage.removeItem(k));
+  sessionStorage.clear();
 }
 
 /* =========================================================
@@ -333,32 +344,45 @@ async function loadCustomerProjects() {
         fetch(API_BASE_URL + "/api/customer/my-bids/projects", { method: "GET", headers: authHeaders }).catch(() => null)
       ]);
 
-      let rawProjects = [];
-      if (projResponse && projResponse.ok) {
-        rawProjects = await projResponse.json();
-      } else {
-        // Fallback endpoint if specific customer route is shadowed
-        const fallbackRes = await fetch(API_BASE_URL + "/api/projects", { method: "GET", headers: authHeaders }).catch(() => null);
-        if (fallbackRes && fallbackRes.ok) {
-          rawProjects = await fallbackRes.json();
+      let rawProjects = null;
+      if (projResponse) {
+        if (projResponse.status === 401) {
+          performSelectiveLogout();
+          window.location.href = "index.html";
+          return;
+        }
+        if (projResponse.ok) {
+          rawProjects = await projResponse.json();
+        } else if (projResponse.status === 404) {
+          const fallbackRes = await fetch(API_BASE_URL + "/api/projects", { method: "GET", headers: authHeaders }).catch(() => null);
+          if (fallbackRes && fallbackRes.status === 401) {
+            performSelectiveLogout();
+            window.location.href = "index.html";
+            return;
+          }
+          if (fallbackRes && fallbackRes.ok) {
+            rawProjects = await fallbackRes.json();
+          }
         }
       }
 
       let bidsProjects = [];
       if (bidsResponse && bidsResponse.ok) {
-        bidsProjects = await bidsResponse.json();
+        const parsedBids = await bidsResponse.json().catch(() => []);
+        if (Array.isArray(parsedBids)) {
+          bidsProjects = parsedBids;
+        }
       }
 
       // Build Map of bids count and active assignments by project ID
       const bidsMap = new Map();
-      if (Array.isArray(bidsProjects)) {
-        bidsProjects.forEach(bp => {
-          if (bp.id !== undefined && bp.id !== null) bidsMap.set(String(bp.id), bp);
-          if (bp.projectId) bidsMap.set(String(bp.projectId), bp);
-        });
-      }
+      bidsProjects.forEach(bp => {
+        if (bp.id !== undefined && bp.id !== null) bidsMap.set(String(bp.id), bp);
+        if (bp.projectId) bidsMap.set(String(bp.projectId), bp);
+      });
 
-      if (Array.isArray(rawProjects) && rawProjects.length > 0) {
+      // Treat HTTP 200 OK array (including empty []) as authoritative — NEVER fall back to stale cache
+      if (Array.isArray(rawProjects)) {
         allProjectsList = rawProjects.map(p => {
           const bp = bidsMap.get(String(p.id)) || (p.projectId ? bidsMap.get(String(p.projectId)) : null);
           return {
@@ -368,37 +392,24 @@ async function loadCustomerProjects() {
             projectStatus: p.status || (bp ? bp.projectStatus : "OPEN")
           };
         });
-        localStorage.setItem("customerProjects", JSON.stringify(allProjectsList));
-        renderProjectsView();
-        return;
-      } else if (Array.isArray(bidsProjects) && bidsProjects.length > 0) {
-        allProjectsList = bidsProjects.map(bp => ({
-          id: bp.id,
-          projectId: bp.projectId,
-          title: bp.projectTitle,
-          projectTitle: bp.projectTitle,
-          type: bp.projectType,
-          projectType: bp.projectType,
-          location: bp.location,
-          totalArea: bp.totalArea,
-          status: bp.projectStatus,
-          projectStatus: bp.projectStatus,
-          description: bp.description,
-          bidsCount: bp.totalBids ?? 0,
-          hasActiveAssignment: bp.hasActiveAssignment
-        }));
-        localStorage.setItem("customerProjects", JSON.stringify(allProjectsList));
         renderProjectsView();
         return;
       }
+
+      // API/network failure: do NOT clear auth on 5xx/offline and do NOT display stale cached projects
+      console.warn("Unable to load projects from server.");
+      allProjectsList = [];
+      renderProjectsView();
+      return;
     } catch (err) {
-      console.warn("Backend offline or connection failed, using local cache:", err);
+      console.warn("Backend offline or connection failed:", err);
+      allProjectsList = [];
+      renderProjectsView();
+      return;
     }
   }
 
-  // Offline / Cache fallback
-  const localProjects = JSON.parse(localStorage.getItem("customerProjects") || "[]");
-  allProjectsList = Array.isArray(localProjects) ? localProjects : [];
+  allProjectsList = [];
   renderProjectsView();
 }
 

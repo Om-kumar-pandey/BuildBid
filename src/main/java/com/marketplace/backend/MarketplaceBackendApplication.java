@@ -346,18 +346,89 @@ public class MarketplaceBackendApplication {
 
     @Service
     public static class JwtService {
+        private static final String KNOWN_PLACEHOLDER_SECRET =
+                "CHANGE_THIS_TO_A_LONG_RANDOM_SECRET_KEY_AT_LEAST_32_CHARACTERS";
+        private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(JwtService.class);
+
         private final SecretKey key;
         private final long expiration;
 
+        public JwtService(String secret, long expiration) {
+            this(null, secret, expiration);
+        }
+
+        @org.springframework.beans.factory.annotation.Autowired
         public JwtService(
-                @Value("${app.jwt.secret}") String secret,
+                org.springframework.core.env.Environment environment,
+                @Value("${app.jwt.secret:}") String secret,
                 @Value("${app.jwt.expiration-ms}") long expiration
         ) {
-            if (secret.length() < 32) {
-                throw new IllegalArgumentException("JWT secret must be at least 32 characters");
-            }
-            this.key = Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8));
+            String effectiveSecret = resolveValidatedSecret(environment, secret);
+            this.key = Keys.hmacShaKeyFor(effectiveSecret.getBytes(StandardCharsets.UTF_8));
             this.expiration = expiration;
+        }
+
+        private static String resolveValidatedSecret(
+                org.springframework.core.env.Environment environment,
+                String secret
+        ) {
+            String trimmed = secret != null ? secret.trim() : "";
+            boolean invalid = trimmed.isEmpty()
+                    || trimmed.length() < 32
+                    || KNOWN_PLACEHOLDER_SECRET.equals(trimmed);
+
+            if (!invalid) {
+                return trimmed;
+            }
+
+            if (isExplicitLocalOrDevWithoutRender(environment)) {
+                byte[] ephemeralBytes = new byte[32];
+                new java.security.SecureRandom().nextBytes(ephemeralBytes);
+                log.warn("[JwtService] JWT secret is missing or invalid in explicit dev/local profile. Generated ephemeral in-memory secret for local development only.");
+                return java.util.Base64.getEncoder().encodeToString(ephemeralBytes);
+            }
+
+            throw new IllegalStateException(
+                    "FATAL: JWT secret (app.jwt.secret / JWT_SECRET / APP_JWT_SECRET) must be configured with at least 32 characters and must not use a placeholder value."
+            );
+        }
+
+        private static boolean isExplicitLocalOrDevWithoutRender(org.springframework.core.env.Environment environment) {
+            String renderFlag = System.getenv("RENDER");
+            if (renderFlag != null && !renderFlag.isBlank()) {
+                return false;
+            }
+
+            Set<String> profiles = new HashSet<>();
+            if (environment != null) {
+                for (String p : environment.getActiveProfiles()) {
+                    if (p != null && !p.isBlank()) {
+                        profiles.add(p.trim().toLowerCase());
+                    }
+                }
+            }
+            String sysProp = System.getProperty("spring.profiles.active");
+            if (sysProp != null && !sysProp.isBlank()) {
+                for (String p : sysProp.split(",")) {
+                    if (!p.isBlank()) {
+                        profiles.add(p.trim().toLowerCase());
+                    }
+                }
+            }
+            String envProfile = System.getenv("SPRING_PROFILES_ACTIVE");
+            if (envProfile != null && !envProfile.isBlank()) {
+                for (String p : envProfile.split(",")) {
+                    if (!p.isBlank()) {
+                        profiles.add(p.trim().toLowerCase());
+                    }
+                }
+            }
+
+            if (profiles.isEmpty() || profiles.contains("prod") || profiles.contains("production")) {
+                return false;
+            }
+
+            return profiles.contains("dev") || profiles.contains("local");
         }
 
         public String createToken(UserDetails user) {
