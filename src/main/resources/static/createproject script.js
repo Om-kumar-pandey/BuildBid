@@ -161,20 +161,6 @@ function getAuthToken() {
   return getCleanToken();
 }
 
-async function fetchProjectConfiguration(projectType) {
-  try {
-    const token = getAuthToken();
-    const response = await fetch(`${BACKEND_URL}/api/projects/config?type=${encodeURIComponent(projectType)}`, {
-      method: "GET",
-      headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` }
-    });
-    if (response.ok) return await response.json();
-  } catch (error) {
-    console.warn("Backend unavailable:", error);
-  }
-  return null;
-}
-
 async function fetchExistingProjectData(projectId) {
   try {
     const token = getAuthToken();
@@ -265,7 +251,6 @@ async function selectProjectType(type, elem) {
 
   renderProjectSpecificSections(type);
   recalculateDynamicEstimates();
-  fetchProjectConfiguration(type).catch(() => {});
 }
 
 /* =========================================================
@@ -284,7 +269,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Construction Purpose * </label>
+          <label>Construction Purpose</label>
           <select id="ncPurpose" class="form-input">
             <option value="Residential House">Residential House</option>
             <option value="Villa">Villa</option>
@@ -341,13 +326,13 @@ function renderProjectSpecificSections(type) {
         <div class="room-header"><i class="fa-solid fa-layer-group"></i> Construction Scale </div>
         <div class="form-grid-2">
           <div class="field-group">
-            <label>Proposed Ground Built-up Area (sq.ft.) * <span class="hi-sub">प्रस्तावित ग्राउंड बिल्ट-अप एरिया (sq.ft.) *</span></label>
+            <label>Proposed Ground Built-up Area (sq.ft.) <span class="hi-sub">प्रस्तावित ग्राउंड बिल्ट-अप एरिया (sq.ft.)</span></label>
             <input type="number" id="builtUpAreaInput" class="form-input" placeholder="e.g. 1400" oninput="handleTotalAreaChange(this.value)">
             <small style="display:block; font-size:11.5px; color:#64748b; margin-top:4px; line-height:1.4;">यह जमीन पर घर के बेस/फुटप्रिंट का क्षेत्रफल है। यह सभी floors का कुल जोड़ नहीं है। (This is the ground/base footprint area of the house. It is NOT the sum of all floors.)</small>
           </div>
 
           <div class="field-group">
-            <label>Number of Floors * </label>
+            <label>Number of Floors</label>
             <div class="floor-selection-container" style="display: flex; gap: 8px;">
               <select id="numFloorsSelect" class="form-input" onchange="handleFloorSelectionChange(this.value)">
                 <option value="1">Ground Floor Only</option>
@@ -371,7 +356,7 @@ function renderProjectSpecificSections(type) {
           </div>
 
           <div class="field-group">
-            <label>Basement Required? * </label>
+            <label>Basement Required?</label>
             <select id="basementSelect" class="form-input" onchange="toggleBasement(this.value)">
               <option value="No">No</option>
               <option value="Yes">Yes</option>
@@ -463,7 +448,7 @@ function renderProjectSpecificSections(type) {
             </select>
           </div>
           <div class="field-group">
-            <label>Construction Quality Tier * </label>
+            <label>Construction Quality Tier</label>
             <select id="ncQualitySelect" class="form-input" onchange="updateTier(this.value)">
               <option value="Standard">Standard Finish (Ultratech, Primary Steel, Vitrified Tiles)</option>
               <option value="Basic">Basic Quality (Standard materials)</option>
@@ -481,7 +466,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Property Type * </label>
+          <label>Property Type</label>
           <select id="renovPropertyType" class="form-input">
             <option value="Apartment">Apartment</option>
             <option value="Independent House">Independent House</option>
@@ -499,7 +484,7 @@ function renderProjectSpecificSections(type) {
 
     step3Box.innerHTML = `
       <div class="spec-section">
-        <div class="room-header"><i class="fa-solid fa-vector-square"></i> Areas to Renovate * </div>
+        <div class="room-header"><i class="fa-solid fa-vector-square"></i> Areas to Renovate</div>
         <p class="helper-text" style="margin-bottom:10px;">Select at least one area to renovate and specify its dimensions. </p>
         <div class="room-pill-grid" id="renovationAreaCheckboxes">
           ${[
@@ -543,7 +528,7 @@ function renderProjectSpecificSections(type) {
         <div class="room-header"><i class="fa-solid fa-swatchbook"></i> Material Sourcing & Finish </div>
         <div class="form-grid-2">
           <div class="field-group">
-            <label>Desired Finish Quality * </label>
+            <label>Desired Finish Quality</label>
             <select class="form-input" onchange="updateTier(this.value)">
               <option value="Standard">Standard Finish</option>
               <option value="Basic">Basic Quality</option>
@@ -569,7 +554,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Existing Property Type * </label>
+          <label>Existing Property Type</label>
           <select id="extExistingType" class="form-input">
             <option value="Independent House">Independent House</option>
             <option value="Villa">Villa</option>
@@ -578,7 +563,7 @@ function renderProjectSpecificSections(type) {
           </select>
         </div>
         <div class="field-group">
-          <label>Current Floors * </label>
+          <label>Current Floors</label>
           <select id="extCurrentFloors" class="form-input">
             <option value="Ground only">Ground only</option>
             <option value="G+1">G+1</option>
@@ -594,13 +579,13 @@ function renderProjectSpecificSections(type) {
 
     step3Box.innerHTML = `
       <div class="spec-section">
-        <div class="room-header"><i class="fa-solid fa-arrows-up-down-left-right"></i> Direction of Extension * </div>
+        <div class="room-header"><i class="fa-solid fa-arrows-up-down-left-right"></i> Direction of Extension</div>
         <div class="input-inline-grid">
           <label class="checkbox-pill"><input type="radio" name="extDirection" value="Vertical" checked onchange="toggleExtensionDirection('Vertical')"> <span>Vertical (Adding a floor) </span></label>
           <label class="checkbox-pill"><input type="radio" name="extDirection" value="Horizontal" onchange="toggleExtensionDirection('Horizontal')"> <span>Horizontal (Expanding footprint) </span></label>
         </div>
         <div class="field-group mt-3">
-          <label>New Built-up Area to Add (sq.ft.) * </label>
+          <label>New Built-up Area to Add (sq.ft.)</label>
           <input type="number" id="builtUpAreaInput" class="form-input" placeholder="e.g. 1100" oninput="recalculateDynamicEstimates()">
         </div>
       </div>
@@ -647,7 +632,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Property Type * </label>
+          <label>Property Type</label>
           <select class="form-input">
             <option value="Apartment">Apartment</option>
             <option value="Independent House">Independent House</option>
@@ -657,7 +642,7 @@ function renderProjectSpecificSections(type) {
           </select>
         </div>
         <div class="field-group">
-          <label>Current Condition * </label>
+          <label>Current Condition</label>
           <select class="form-input">
             <option value="Bare Shell (No flooring/wiring)">Bare Shell (No flooring/wiring)</option>
             <option value="Builder Finished">Builder Finished</option>
@@ -665,7 +650,7 @@ function renderProjectSpecificSections(type) {
           </select>
         </div>
         <div class="field-group">
-          <label>Carpet Area (sq.ft.) * </label>
+          <label>Carpet Area (sq.ft.)</label>
           <input type="number" id="builtUpAreaInput" class="form-input" placeholder="e.g. 1450" oninput="recalculateDynamicEstimates()">
         </div>
         <div class="field-group">
@@ -690,7 +675,7 @@ function renderProjectSpecificSections(type) {
             </select>
           </div>
           <div class="field-group">
-            <label>Woodwork Preference * </label>
+            <label>Woodwork Preference</label>
             <select class="form-input">
               <option value="Factory-made Modular">Factory-made Modular</option>
               <option value="On-site Custom Carpentry">On-site Custom Carpentry</option>
@@ -746,7 +731,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Commercial Category * </label>
+          <label>Commercial Category</label>
           <select id="commCategory" class="form-input" onchange="projectState.commercialData.category = this.value">
             <option value="Office Space">Office Space</option>
             <option value="Retail / Mall">Retail / Mall</option>
@@ -757,7 +742,7 @@ function renderProjectSpecificSections(type) {
           </select>
         </div>
         <div class="field-group">
-          <label>Zoning & Approvals * </label>
+          <label>Zoning & Approvals</label>
           <select id="commZoning" class="form-input" onchange="projectState.commercialData.zoning = this.value">
             <option value="Fully Approved (RERA/Local body)">Fully Approved (RERA/Local body)</option>
             <option value="Land converted for commercial use">Land converted for commercial use</option>
@@ -776,7 +761,7 @@ function renderProjectSpecificSections(type) {
         <div class="room-header"><i class="fa-solid fa-building"></i> Commercial Scale & Floor Plates </div>
         <div class="form-grid-2">
           <div class="field-group">
-            <label>Total Built-up Area (sq.ft.) * </label>
+            <label>Total Built-up Area (sq.ft.)</label>
             <input type="number" id="builtUpAreaInput" class="form-input" placeholder="e.g. 35000" oninput="recalculateDynamicEstimates(); if (projectState.commercialData) projectState.commercialData.totalArea = parseFloat(this.value)||0;">
           </div>
           <div class="field-group">
@@ -798,7 +783,7 @@ function renderProjectSpecificSections(type) {
         <div class="room-header"><i class="fa-solid fa-gears"></i> Specialized Infrastructure & Requirements </div>
         <div class="form-grid-2">
           <div class="field-group">
-            <label>HVAC System * </label>
+            <label>HVAC System</label>
             <select id="commHvac" class="form-input" onchange="projectState.commercialData.hvac = this.value">
               <option value="Centralized Chillers">Centralized Chillers</option>
               <option value="VRV/VRF System">VRV/VRF System</option>
@@ -858,7 +843,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Facility Purpose * </label>
+          <label>Facility Purpose</label>
           <select class="form-input">
             <option value="General Warehouse">General Warehouse</option>
             <option value="Manufacturing Factory">Manufacturing Factory</option>
@@ -868,7 +853,7 @@ function renderProjectSpecificSections(type) {
           </select>
         </div>
         <div class="field-group">
-          <label>Zoning & Compliance * </label>
+          <label>Zoning & Compliance</label>
           <select class="form-input">
             <option value="Approved Industrial Zone">Approved Industrial Zone</option>
             <option value="Non-Agricultural (NA) Land">Non-Agricultural (NA) Land</option>
@@ -887,11 +872,11 @@ function renderProjectSpecificSections(type) {
         <div class="room-header"><i class="fa-solid fa-industry"></i> Structure & Scale </div>
         <div class="form-grid-2">
           <div class="field-group">
-            <label>Total Built-up Area (sq.ft.) * </label>
+            <label>Total Built-up Area (sq.ft.)</label>
             <input type="number" id="builtUpAreaInput" class="form-input" placeholder="e.g. 40000" oninput="recalculateDynamicEstimates()">
           </div>
           <div class="field-group">
-            <label>Structural Type * </label>
+            <label>Structural Type</label>
             <select id="indStructuralType" class="form-input" onchange="recalculateDynamicEstimates()">
               <option value="PEB">PEB (Pre-Engineered Steel)</option>
               <option value="RCC">RCC (Concrete Structure)</option>
@@ -913,7 +898,7 @@ function renderProjectSpecificSections(type) {
         <div class="room-header"><i class="fa-solid fa-truck-ramp-box"></i> Industrial Requirements </div>
         <div class="form-grid-2">
           <div class="field-group">
-            <label>Flooring Type * </label>
+            <label>Flooring Type</label>
             <select class="form-input">
               <option value="VDF / Tremix Heavy Flooring">VDF / Tremix Heavy Flooring</option>
               <option value="Epoxy Coated">Epoxy Coated</option>
@@ -961,7 +946,7 @@ function renderProjectSpecificSections(type) {
     step2Box.innerHTML = `
       <div class="form-grid-2">
         <div class="field-group">
-          <label>Custom Category * </label>
+          <label>Custom Category</label>
           <select id="otherCategorySelect" class="form-input" onchange="toggleCustomOtherField(this.value)">
             <option value="Demolition">Demolition</option>
             <option value="Boundary Wall">Boundary Wall</option>
@@ -973,7 +958,7 @@ function renderProjectSpecificSections(type) {
           </select>
         </div>
         <div class="field-group" id="customSpecifyBox" style="display:none;">
-          <label>Specify Category * </label>
+          <label for="customSpecifyInput">Specify Category <span class="required-star" aria-hidden="true">*</span></label>
           <input type="text" id="customSpecifyInput" class="form-input" placeholder="Type category">
         </div>
         <div class="field-group">
@@ -992,7 +977,7 @@ function renderProjectSpecificSections(type) {
       <div class="spec-section">
         <div class="room-header"><i class="fa-solid fa-pen-fancy"></i> Scope of Work & Deliverables </div>
         <div class="field-group full-width">
-          <label>Detailed Project Description * </label>
+          <label for="otherDetailedDesc">Detailed Project Description <span class="required-star" aria-hidden="true">*</span></label>
           <textarea id="otherDetailedDesc" rows="4" class="form-input" placeholder="Please describe exactly what you need built, fixed, cleared or installed"></textarea>
         </div>
         <div class="form-grid-2 mt-2">
@@ -1220,7 +1205,7 @@ function renderTabsAndPanes() {
           <div class="card-inner-head">
             <i class="fa-solid fa-ruler-combined"></i>
             <div>
-              <span class="card-head-title">Approx. Basement Area (sq.ft.) *</span>
+              <span class="card-head-title">Approx. Basement Area (sq.ft.)</span>
               
             </div>
           </div>
@@ -1367,7 +1352,7 @@ function renderTabsAndPanes() {
           <div class="card-inner-head">
             <i class="fa-solid fa-ruler-combined"></i>
             <div>
-              <span class="card-head-title">Declared Area for ${tab.name} (sq.ft.) *</span>
+              <span class="card-head-title">Declared Area for ${tab.name} (sq.ft.)</span>
               
             </div>
           </div>
@@ -2016,7 +2001,7 @@ function toggleRenovationAreaTab(areaName, isChecked) {
     div.innerHTML = `
       <div class="room-header"><i class="fa-solid fa-toolbox"></i> ${areaName} Specifications</div>
       <div class="field-group">
-        <label>Approx. Area to Renovate (sq.ft.) *</label>
+        <label>Approx. Area to Renovate (sq.ft.)</label>
         <input type="number" id="area-input-${areaName.replace(/[^a-zA-Z]/g, '')}" class="form-input renov-sqft-input" placeholder="e.g. 200" oninput="updateRenovationAreaSize('${areaName}', this.value)">
       </div>
       <label class="mt-2 block" style="font-size:12px; font-weight:700; color:#334155;">Scope of Work for ${areaName}:</label>
@@ -2960,61 +2945,107 @@ function renderDetailedEstimateContent(data, container) {
   container.innerHTML = html;
 }
 
-function markInvalidField(element, message) {
+function clearFieldError(element) {
   if (!element) return;
-  element.style.borderColor = "#ef4444";
-  element.scrollIntoView({ behavior: "smooth", block: "center" });
-  element.focus();
-
-  const clearBorder = () => {
-    element.style.borderColor = "";
-    element.removeEventListener("input", clearBorder);
-    element.removeEventListener("change", clearBorder);
-  };
-  element.addEventListener("input", clearBorder);
-  element.addEventListener("change", clearBorder);
-
-  showToast(message || "Please fill the required details *", "error");
+  element.classList.remove("invalid-field");
+  element.removeAttribute("aria-invalid");
+  const container = element.closest(".field-group") || element.parentNode;
+  if (container) {
+    const existingMsg = container.querySelector(".field-error-msg");
+    if (existingMsg) existingMsg.remove();
+  }
 }
 
-function validateCurrentStep(step) {
+function clearStepErrors(step) {
+  const pane = document.getElementById(`stepPane${step}`);
+  if (!pane) return;
+  pane.querySelectorAll(".invalid-field").forEach(el => {
+    el.classList.remove("invalid-field");
+    el.removeAttribute("aria-invalid");
+  });
+  pane.querySelectorAll(".field-error-msg").forEach(el => el.remove());
+}
+
+function applyFieldError(element, message) {
+  if (!element) return;
+  element.classList.add("invalid-field");
+  element.setAttribute("aria-invalid", "true");
+
+  const container = element.closest(".field-group") || element.parentNode;
+  if (container) {
+    let msgEl = container.querySelector(".field-error-msg");
+    if (!msgEl) {
+      msgEl = document.createElement("div");
+      msgEl.className = "field-error-msg";
+      msgEl.setAttribute("role", "alert");
+      container.appendChild(msgEl);
+    }
+    msgEl.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> <span>${escapeToastText(message)}</span>`;
+  }
+
+  if (!element.dataset.errorClearBound) {
+    element.dataset.errorClearBound = "true";
+    const clearHandler = () => {
+      if (element.value && String(element.value).trim().length > 0) {
+        clearFieldError(element);
+      }
+    };
+    element.addEventListener("input", clearHandler);
+    element.addEventListener("change", clearHandler);
+  }
+}
+
+function markInvalidField(element, message, skipToast = false) {
+  if (!element) return;
+  applyFieldError(element, message || "This field is required.");
+  element.scrollIntoView({ behavior: "smooth", block: "center" });
+  try {
+    element.focus({ preventScroll: true });
+  } catch (e) {
+    element.focus();
+  }
+  if (!skipToast) {
+    showToast(message || "This field is required.", "error", { replaceValidation: true });
+  }
+}
+
+function collectStepErrors(step) {
+  const missing = [];
+
   if (step === 1) {
     if (!projectState.projectType) {
-      showToast("Please select a project type to continue.", "error");
-      return false;
+      missing.push({ element: null, message: "Please select project type." });
     }
-    return true;
+    return missing;
   }
 
   if (step === 2) {
     const title = document.getElementById("projectTitleInput");
     if (!title || !title.value.trim()) {
-      markInvalidField(title, "Please enter Project Title *");
-      return false;
+      missing.push({ element: title, message: "Please enter project title." });
     }
 
     const city = document.getElementById("cityInput");
     if (!city || !city.value.trim()) {
-      markInvalidField(city, "Please enter City / District *");
-      return false;
+      missing.push({ element: city, message: "Please enter city / district." });
     }
 
     const state = document.getElementById("stateSelect");
     if (!state || !state.value.trim()) {
-      markInvalidField(state, "Please select State / UT *");
-      return false;
+      missing.push({ element: state, message: "Please select state / UT." });
     }
 
     const pin = document.getElementById("pincodeInput");
-    if (!pin || !pin.value.trim() || pin.value.trim().length !== 6 || !projectState.pincodeVerified) {
-      markInvalidField(pin, "Please enter a valid, verified 6-digit PIN Code *");
-      return false;
+    const pinVal = pin ? pin.value.trim() : "";
+    if (!pinVal) {
+      missing.push({ element: pin, message: "Please enter PIN code." });
+    } else if (!/^[1-8][0-9]{5}$/.test(pinVal)) {
+      missing.push({ element: pin, message: "Please enter a valid 6-digit Indian PIN code." });
     }
 
     const addr = document.getElementById("addressInput");
     if (!addr || !addr.value.trim()) {
-      markInvalidField(addr, "Please enter Complete Site Address *");
-      return false;
+      missing.push({ element: addr, message: "Please enter complete site address." });
     }
 
     if (projectState.projectType === "Other") {
@@ -3022,93 +3053,118 @@ function validateCurrentStep(step) {
       if (otherCat === "Completely Custom") {
         const customInput = document.getElementById("customSpecifyInput");
         if (!customInput || !customInput.value.trim()) {
-          markInvalidField(customInput, "Please specify your custom category *");
-          return false;
+          missing.push({ element: customInput, message: "Please specify your custom category." });
         }
       }
     }
-    return true;
+    return missing;
   }
 
   if (step === 3) {
-    const type = projectState.projectType;
-
-    if (type === "Renovation") {
-      const activeAreas = Object.keys(projectState.renovationAreas);
-      if (activeAreas.length === 0) {
-        showToast("Please select at least one Area to Renovate *", "error");
-        const container = document.getElementById("renovationAreaCheckboxes");
-        if (container) container.scrollIntoView({ behavior: "smooth", block: "center" });
-        return false;
-      }
-
-      for (const areaName of activeAreas) {
-        const areaData = projectState.renovationAreas[areaName];
-        if (!areaData || !areaData.squareFootage || areaData.squareFootage <= 0) {
-          const inputEl = document.getElementById(`area-input-${areaName.replace(/[^a-zA-Z]/g, '')}`);
-          markInvalidField(inputEl, `Please enter area (sq.ft.) for ${areaName} *`);
-          return false;
-        }
-      }
-      return true;
-    }
-
-    if (type === "Other") {
+    // Construction configuration (area, floors, rooms, basement) is intentionally optional
+    // so customers can post projects freely without restrictive configuration errors.
+    if (projectState.projectType === "Other") {
       const desc = document.getElementById("otherDetailedDesc");
       if (!desc || !desc.value.trim()) {
-        markInvalidField(desc, "Please describe your project scope & deliverables *");
-        return false;
-      }
-      return true;
-    }
-
-    const area = document.getElementById("builtUpAreaInput");
-    if (area && (!area.value.trim() || parseFloat(area.value) <= 0)) {
-      markInvalidField(area, "Please enter Total Built-up / Carpet Area in sq.ft. *");
-      return false;
-    }
-
-    if (type === "New Construction") {
-      const floorSelect = document.getElementById("numFloorsSelect");
-      const customFloor = document.getElementById("customFloorsInput");
-      if (floorSelect && floorSelect.value === "custom") {
-        if (!customFloor || !customFloor.value.trim() || parseInt(customFloor.value) < 1) {
-          markInvalidField(customFloor, "Please enter valid number of floors *");
-          return false;
-        }
-      }
-
-      const totalArea = parseFloat(area?.value) || 0;
-      const groundArea = projectState.floorsData[0]?.approxArea || 0;
-      if (totalArea > 0 && groundArea > totalArea) {
-        showToast(`Suggestion: Ground Floor Area (${groundArea} sq.ft.) exceeds Proposed Ground Built-up Area (${totalArea} sq.ft.).`, "warning");
+        missing.push({ element: desc, message: "Please enter detailed project description." });
       }
     }
-
-    return true;
+    return missing;
   }
 
   if (step === 4) {
-    const minBudget = parseFloat(document.getElementById("budgetMin")?.value) || 0;
-    const maxBudget = parseFloat(document.getElementById("budgetMax")?.value) || 0;
+    const minEl = document.getElementById("budgetMin");
+    const maxEl = document.getElementById("budgetMax");
+    const minBudget = parseFloat(minEl?.value) || 0;
+    const maxBudget = parseFloat(maxEl?.value) || 0;
 
     if (minBudget > 0 && maxBudget > 0 && minBudget > maxBudget) {
-      showToast("Maximum budget cannot be less than Minimum budget.", "error");
-      return false;
+      missing.push({ element: maxEl, message: "Maximum budget cannot be less than minimum budget." });
     }
-    return true;
+    return missing;
   }
 
+  return missing;
+}
+
+function validateCurrentStep(step) {
+  clearStepErrors(step);
+  const missing = collectStepErrors(step);
+  if (missing.length === 0) return true;
+
+  missing.forEach(item => {
+    if (item.element) {
+      applyFieldError(item.element, item.message);
+    }
+  });
+
+  const first = missing[0];
+  if (first.element) {
+    first.element.scrollIntoView({ behavior: "smooth", block: "center" });
+    try {
+      first.element.focus({ preventScroll: true });
+    } catch (e) {
+      first.element.focus();
+    }
+  }
+
+  const toastMsg = missing.length === 1
+    ? first.message
+    : `${first.message} (${missing.length} required fields need attention.)`;
+  showToast(toastMsg, "error", { replaceValidation: true });
+  return false;
+}
+
+function validateAllMandatorySteps() {
+  for (let s = 1; s <= 4; s++) {
+    const missing = collectStepErrors(s);
+    if (missing.length > 0) {
+      if (currentStep !== s) {
+        currentStep = s;
+        for (let i = 1; i <= 5; i++) {
+          const pane = document.getElementById(`stepPane${i}`);
+          if (pane) pane.classList.toggle("active", i === currentStep);
+        }
+        document.querySelectorAll(".step-node").forEach(n => {
+          const num = parseInt(n.dataset.step);
+          n.classList.toggle("active", num === currentStep);
+          n.classList.toggle("completed", num < currentStep);
+        });
+      }
+      validateCurrentStep(s);
+      return false;
+    }
+  }
   return true;
 }
 
 function goToStep(step) {
-  if (step > currentStep) {
-    const isValid = validateCurrentStep(currentStep);
-    if (!isValid) return;
+  const targetStep = parseInt(step, 10);
+  if (isNaN(targetStep) || targetStep < 1 || targetStep > 5) return;
+
+  if (targetStep > currentStep) {
+    for (let s = 1; s < targetStep; s++) {
+      const missing = collectStepErrors(s);
+      if (missing.length > 0) {
+        if (currentStep !== s) {
+          currentStep = s;
+          for (let i = 1; i <= 5; i++) {
+            const pane = document.getElementById(`stepPane${i}`);
+            if (pane) pane.classList.toggle("active", i === currentStep);
+          }
+          document.querySelectorAll(".step-node").forEach(n => {
+            const num = parseInt(n.dataset.step);
+            n.classList.toggle("active", num === currentStep);
+            n.classList.toggle("completed", num < currentStep);
+          });
+        }
+        validateCurrentStep(s);
+        return;
+      }
+    }
   }
 
-  currentStep = step;
+  currentStep = targetStep;
 
   for (let i = 1; i <= 5; i++) {
     const pane = document.getElementById(`stepPane${i}`);
@@ -3158,24 +3214,46 @@ function populateReview() {
 /* =========================================================
    SUBMIT PROJECT & STORAGE
    ========================================================= */
+let isSubmittingProject = false;
+
+function setSubmitButtonsState(disabled) {
+  document.querySelectorAll(".btn-primary-block, #stepPane5 .btn-submit").forEach(btn => {
+    btn.disabled = disabled;
+    btn.style.opacity = disabled ? "0.7" : "";
+    btn.style.cursor = disabled ? "not-allowed" : "";
+  });
+}
+
 async function submitProject() {
+  if (isSubmittingProject) return;
+
   const token = getAuthToken();
   if (!token) {
-    alert("Authentication required. Please login as a customer to post a project.");
-    window.location.href = "index.html";
+    showToast("Authentication required. Please log in to post a project.", "error", { replaceValidation: true });
+    setTimeout(() => { window.location.href = "index.html"; }, 1200);
     return;
   }
+
+  if (!validateAllMandatorySteps()) {
+    return;
+  }
+
+  const cleanTitle = (document.getElementById("projectTitleInput")?.value || projectState.title || "").trim();
+  const cleanCity = (document.getElementById("cityInput")?.value || projectState.city || "").trim();
+  const cleanState = (document.getElementById("stateSelect")?.value || projectState.state || "").trim();
+  const cleanPincode = (document.getElementById("pincodeInput")?.value || projectState.pincode || "").trim();
+  const cleanAddress = (document.getElementById("addressInput")?.value || projectState.address || "").trim();
 
   const generatedProjectId = "PRJ-" + Date.now();
   const payload = {
     projectId: generatedProjectId,
-    projectTitle: document.getElementById("projectTitleInput")?.value || projectState.title || "BuildBid Project",
+    projectTitle: cleanTitle,
     projectType: projectState.projectType,
     location: {
-      city: document.getElementById("cityInput")?.value || projectState.city || "",
-      state: document.getElementById("stateSelect")?.value || projectState.state || "",
-      pincode: document.getElementById("pincodeInput")?.value || projectState.pincode || "",
-      address: document.getElementById("addressInput")?.value || projectState.address || ""
+      city: cleanCity,
+      state: cleanState,
+      pincode: cleanPincode,
+      address: cleanAddress
     },
     totalArea: projectState.calculatedArea || parseFloat(document.getElementById("builtUpAreaInput")?.value) || 0,
     plotArea: parseFloat(document.getElementById("plotAreaInput")?.value) || 0,
@@ -3254,23 +3332,25 @@ async function submitProject() {
     payload.custom = projectState.otherData;
   }
 
+  isSubmittingProject = true;
+  setSubmitButtonsState(true);
+
   try {
-    let res = await fetch(`${BACKEND_URL}/api/customer/projects/create`, {
+    const res = await fetch(`${BACKEND_URL}/api/customer/projects/create`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
       body: JSON.stringify(payload)
     });
 
-    if (!res.ok && res.status === 404) {
-      res = await fetch(`${BACKEND_URL}/api/projects/create`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}` },
-        body: JSON.stringify(payload)
-      });
+    if (res.status === 401) {
+      showToast("Your session has expired. Please log in again.", "error", { replaceValidation: true });
+      setTimeout(() => { window.location.href = "index.html"; }, 1400);
+      return;
     }
 
+    const respData = await res.json().catch(() => null);
+
     if (res.ok) {
-      const respData = await res.json().catch(() => null);
       const confirmedProjectId = respData && (respData.projectId || (respData.id ? `PRJ-${respData.id}` : null));
       if (confirmedProjectId) {
         payload.id = confirmedProjectId;
@@ -3279,21 +3359,29 @@ async function submitProject() {
           payload.estimatedCost = respData.estimatedCost;
         }
         saveLocalProject(payload);
-        alert("Project posted and saved to Cloud MySQL successfully!\nProject ID: " + confirmedProjectId);
-        window.location.href = "customer projects.html";
+        showToast(`Project posted successfully! Project ID: ${confirmedProjectId}`, "success", { replaceValidation: true });
+        setTimeout(() => {
+          window.location.href = "customer projects.html";
+        }, 1200);
       } else {
         console.error("Invalid response from server (missing persisted project ID):", respData);
-        alert("Server Error: Project submission could not be verified by Cloud MySQL.");
+        showToast("Project submission could not be confirmed by the server. Please try again.", "error", { replaceValidation: true });
       }
     } else {
-      const errText = await res.text();
-      console.error("Backend Error Status:", res.status);
-      console.error("Backend Error Response Body:", errText);
-      alert("Server Error (" + res.status + "): " + (errText || "Could not save project."));
+      console.error("Project submission failed with HTTP", res.status);
+      const userMessage = (respData && typeof respData.error === "string" && respData.error.trim() && res.status >= 400 && res.status < 500)
+        ? respData.error.trim()
+        : (res.status >= 500
+            ? "Unable to save your project right now. Please try again shortly."
+            : "Could not post your project. Please check your details and try again.");
+      showToast(userMessage, "error", { replaceValidation: true });
     }
   } catch (e) {
     console.error("Network/Fetch Error:", e);
-    alert("Network Error: Could not connect to the backend server.");
+    showToast("Unable to connect to the server. Please check your internet connection and try again.", "error", { replaceValidation: true });
+  } finally {
+    isSubmittingProject = false;
+    setSubmitButtonsState(false);
   }
 }
 
@@ -3304,24 +3392,76 @@ function saveLocalProject(p) {
 }
 
 /* =========================================================
-   UTILITIES & TOASTS
+   UTILITIES & TOASTS (Matches Professional Dashboard White Card Toast)
    ========================================================= */
-function showToast(message, type = "info") {
+function escapeToastText(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+function showToast(message, type = "info", options = {}) {
   const container = document.getElementById("toastContainer");
   if (!container) {
-    alert(message);
+    console.warn("Toast container missing:", message);
     return;
   }
 
+  // Prevent multiple confusing popups for the same validation event
+  if (options.replaceValidation) {
+    container.querySelectorAll(".toast-msg[data-validation='true']").forEach(el => el.remove());
+  } else {
+    const existingSame = Array.from(container.querySelectorAll(".toast-msg .toast-text"))
+      .some(el => el.textContent === message);
+    if (existingSame) return;
+  }
+
+  const icons = {
+    success: "fa-circle-check",
+    error: "fa-circle-xmark",
+    info: "fa-circle-info",
+    warning: "fa-triangle-exclamation"
+  };
+
   const toast = document.createElement("div");
   toast.className = `toast-msg ${type}`;
-  toast.innerHTML = `<i class="fa-solid fa-circle-exclamation"></i> <span>${message}</span>`;
+  toast.setAttribute("role", type === "error" ? "alert" : "status");
+  if (options.replaceValidation) {
+    toast.dataset.validation = "true";
+  }
+
+  toast.innerHTML = `
+    <i class="fa-solid ${icons[type] || icons.info} toast-status-icon" aria-hidden="true"></i>
+    <div class="toast-text">${escapeToastText(message)}</div>
+    <button type="button" class="toast-close-btn" aria-label="Close notification">
+      <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+    </button>
+  `;
+
+  const closeBtn = toast.querySelector(".toast-close-btn");
+  if (closeBtn) {
+    closeBtn.addEventListener("click", () => {
+      toast.classList.remove("show");
+      toast.classList.add("fade-out");
+      setTimeout(() => toast.remove(), 300);
+    });
+  }
+
   container.appendChild(toast);
 
   setTimeout(() => {
+    toast.classList.add("show");
+  }, 20);
+
+  setTimeout(() => {
+    if (!toast.parentNode) return;
+    toast.classList.remove("show");
     toast.classList.add("fade-out");
     setTimeout(() => toast.remove(), 300);
-  }, 3500);
+  }, 4000);
 }
 
 /* =========================================================
@@ -3412,35 +3552,33 @@ async function handlePincodeInput(pinVal) {
     pinInput.value = digitsOnly;
   }
 
-  // Clear previous PIN-derived state and location on every change
   projectState.pincodeVerified = false;
   projectState.pincode = digitsOnly;
-  cityInput.value = "";
-  cityInput.readOnly = false;
-  cityInput.style.backgroundColor = "";
-  stateSelect.value = "";
-  stateSelect.disabled = false;
-  stateSelect.style.backgroundColor = "";
-  stateSelect.style.cursor = "";
 
-  // Partial PIN (< 6 digits) is not verified
+  // Partial PIN (< 6 digits): do not lock or wipe user-entered City/State
   if (digitsOnly.length < 6) {
-    pinInput.classList.remove("invalid-field");
-    const existingMsg = pinInput.parentNode?.querySelector(".field-error-msg");
-    if (existingMsg) existingMsg.remove();
+    cityInput.readOnly = false;
+    cityInput.style.backgroundColor = "";
+    stateSelect.disabled = false;
+    stateSelect.style.backgroundColor = "";
+    stateSelect.style.cursor = "";
+    clearFieldError(pinInput);
     updateLocationInfo();
     return;
   }
 
-  // Indian postal PIN codes must be 6 numeric digits starting with 1 to 8
+  // Retain basic 6-digit Indian postal PIN format validation (starts with 1-8)
   if (!/^[1-8][0-9]{5}$/.test(digitsOnly)) {
-    handleInvalidPincode(pinInput, cityInput, stateSelect, digitsOnly);
+    applyFieldError(pinInput, "Please enter a valid 6-digit Indian PIN code.");
+    updateLocationInfo();
     return;
   }
 
+  clearFieldError(pinInput);
   updateLocationInfo();
 
-  // Validate the exact 6-digit PIN against India Post official postal API
+  // Best-effort auto-fill via India Post API.
+  // Unavailability or timeout MUST NOT block a valid 6-digit PIN code.
   pincodeAbortController = new AbortController();
   const timeoutId = setTimeout(() => {
     if (pincodeAbortController) {
@@ -3454,25 +3592,27 @@ async function handlePincodeInput(pinVal) {
     });
     clearTimeout(timeoutId);
 
-    // Race-condition guard: check if user changed PIN or a newer request started
     if (currentRequestId !== pincodeLookupRequestId || pinInput.value !== digitsOnly) {
       return;
     }
 
     if (!res.ok) {
-      handleInvalidPincode(pinInput, cityInput, stateSelect, digitsOnly);
+      // External service unavailable — keep fields editable and PIN accepted
+      cityInput.readOnly = false;
+      cityInput.style.backgroundColor = "";
+      stateSelect.disabled = false;
+      stateSelect.style.backgroundColor = "";
+      stateSelect.style.cursor = "";
       return;
     }
 
     const data = await res.json();
 
-    // Check again after asynchronous JSON parse
     if (currentRequestId !== pincodeLookupRequestId || pinInput.value !== digitsOnly) {
       return;
     }
 
     if (Array.isArray(data) && data[0] && data[0].Status === "Success" && Array.isArray(data[0].PostOffice) && data[0].PostOffice.length > 0) {
-      // Must verify the exact 6-digit PIN matches the returned post office data
       const exactMatch = data[0].PostOffice.some(po => String(po.Pincode || "").trim() === digitsOnly);
       if (exactMatch) {
         const resolvedCity = extractCityDistrict(data[0].PostOffice, digitsOnly);
@@ -3482,15 +3622,23 @@ async function handlePincodeInput(pinVal) {
       }
     }
 
-    // PIN not found or no exact match
-    handleInvalidPincode(pinInput, cityInput, stateSelect, digitsOnly);
+    // No lookup match returned — keep City/State editable without blocking submission
+    cityInput.readOnly = false;
+    cityInput.style.backgroundColor = "";
+    stateSelect.disabled = false;
+    stateSelect.style.backgroundColor = "";
+    stateSelect.style.cursor = "";
   } catch (err) {
     clearTimeout(timeoutId);
     if (currentRequestId !== pincodeLookupRequestId || pinInput.value !== digitsOnly) {
       return;
     }
-    // Network failure / timeout: PIN remains unverified! NO prefix fallback.
-    handleInvalidPincode(pinInput, cityInput, stateSelect, digitsOnly);
+    // Network failure / timeout — do NOT reject valid 6-digit PIN code
+    cityInput.readOnly = false;
+    cityInput.style.backgroundColor = "";
+    stateSelect.disabled = false;
+    stateSelect.style.backgroundColor = "";
+    stateSelect.style.cursor = "";
   }
 }
 
@@ -3520,12 +3668,10 @@ function applyVerifiedLocation(loc, pin) {
   projectState.state = stateSelect.value;
 
   if (pinInput) {
-    pinInput.classList.remove("invalid-field");
-    const existingMsg = pinInput.parentNode?.querySelector(".field-error-msg");
-    if (existingMsg) existingMsg.remove();
+    clearFieldError(pinInput);
   }
-  cityInput.classList.remove("invalid-field");
-  stateSelect.classList.remove("invalid-field");
+  clearFieldError(cityInput);
+  clearFieldError(stateSelect);
 
   updateLocationInfo();
 }
@@ -3533,14 +3679,12 @@ function applyVerifiedLocation(loc, pin) {
 function handleInvalidPincode(pinInput, cityInput, stateSelect, pin) {
   projectState.pincodeVerified = false;
   projectState.pincode = pin;
-  cityInput.value = "";
   cityInput.readOnly = false;
   cityInput.style.backgroundColor = "";
-  stateSelect.value = "";
   stateSelect.disabled = false;
   stateSelect.style.backgroundColor = "";
   stateSelect.style.cursor = "";
-  markInvalidField(pinInput, "Invalid PIN Code. Please enter a valid 6-digit Indian postal PIN Code.");
+  applyFieldError(pinInput, "Please enter a valid 6-digit Indian PIN code.");
   updateLocationInfo();
 }
 
@@ -3570,9 +3714,32 @@ function syncUniversalUserProfile() {
 function initEventListeners() {
   const pinInput = document.getElementById("pincodeInput");
   if (pinInput) {
-    pinInput.addEventListener("input", (e) => handlePincodeInput(e.target.value));
     pinInput.addEventListener("change", (e) => handlePincodeInput(e.target.value));
   }
+
+  // Direct stepper clicks must respect compulsory field validation
+  document.querySelectorAll(".step-node").forEach(node => {
+    node.addEventListener("click", () => {
+      const targetStep = parseInt(node.dataset.step, 10);
+      if (!isNaN(targetStep)) {
+        goToStep(targetStep);
+      }
+    });
+  });
+
+  // Live clear of error state for static compulsory inputs
+  ["projectTitleInput", "cityInput", "stateSelect", "pincodeInput", "addressInput"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      const onUpdate = () => {
+        if (el.value && String(el.value).trim().length > 0) {
+          clearFieldError(el);
+        }
+      };
+      el.addEventListener("input", onUpdate);
+      el.addEventListener("change", onUpdate);
+    }
+  });
 }
 function saveDraft() { localStorage.setItem("projectDraft", JSON.stringify(projectState)); alert("Draft Saved!"); }
 function resetForm() { window.location.reload(); }

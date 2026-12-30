@@ -79,7 +79,7 @@ public class CostEstimatorUpgradeTest {
     }
 
     @Test
-    @DisplayName("TEST A: Reject when Ground Floor Area > Total Build-up Area")
+    @DisplayName("TEST A: Allow Ground Floor Area > Proposed Ground Built-up Area (restrictive constraint removed)")
     void testGroundFloorExceedsTotalBuildUp() {
         CostEstimationRequestDto req = new CostEstimationRequestDto();
         req.setProjectType("NEW_CONSTRUCTION");
@@ -92,15 +92,13 @@ public class CostEstimatorUpgradeTest {
         req.setFloors(List.of(ground));
 
         CostEstimationResponseDto res = estimatorService.calculate(req);
-        assertFalse(res.isSuccess());
-        assertEquals("GROUND_AREA_EXCEEDS_TOTAL", res.getErrorCode());
-        assertNotNull(res.getValidationErrors());
-        assertTrue(res.getValidationErrors().stream().anyMatch(e -> "GROUND_AREA_EXCEEDS_TOTAL".equals(e.getCode())));
-        assertNull(res.getTotal());
+        assertTrue(res.isSuccess());
+        assertNotNull(res.getTotal());
+        assertEquals(new BigDecimal("4001.00"), res.getArea().getTotalAboveGroundAreaSqFt());
     }
 
     @Test
-    @DisplayName("TEST B: Reject when Aggregate above-ground floor areas > Total Build-up Area")
+    @DisplayName("TEST B: Allow multi-floor aggregate area exceeding Proposed Ground Built-up Area when Ground Floor <= Proposed Ground Built-up Area")
     void testAggregateFloorAreaExceedsTotalBuildUp() {
         CostEstimationRequestDto req = new CostEstimationRequestDto();
         req.setProjectType("NEW_CONSTRUCTION");
@@ -112,14 +110,15 @@ public class CostEstimatorUpgradeTest {
         FloorRequirementDto g = new FloorRequirementDto(0, "Ground Floor", new BigDecimal("2000"));
         FloorRequirementDto f1 = new FloorRequirementDto(1, "First Floor", new BigDecimal("1500"));
         FloorRequirementDto f2 = new FloorRequirementDto(2, "Second Floor", new BigDecimal("1000"));
-        // Aggregate = 2000 + 1500 + 1000 = 4500 > 4000
+        // Per commit 19442fe: totalBuildUpAreaSqFt represents Proposed Ground Built-up Area;
+        // ground floor (2000) <= 4000, so aggregate multi-floor area (4500) is valid.
         req.setFloors(List.of(g, f1, f2));
 
         CostEstimationResponseDto res = estimatorService.calculate(req);
-        assertFalse(res.isSuccess());
-        assertEquals("AGGREGATE_AREA_EXCEEDS_TOTAL", res.getErrorCode());
-        assertNotNull(res.getValidationErrors());
-        assertNull(res.getTotal());
+        assertTrue(res.isSuccess());
+        assertNotNull(res.getTotal());
+        assertEquals(3, res.getFloors().size());
+        assertEquals(new BigDecimal("4500.00"), res.getArea().getTotalAboveGroundAreaSqFt());
     }
 
     @Test
@@ -146,7 +145,7 @@ public class CostEstimatorUpgradeTest {
     }
 
     @Test
-    @DisplayName("TEST D: Basement = YES requires positive basementAreaSqFt")
+    @DisplayName("TEST D: Basement = YES with empty basement area is non-blocking; positive area adds basement cost")
     void testBasementRequiredValidation() {
         CostEstimationRequestDto req = new CostEstimationRequestDto();
         req.setProjectType("NEW_CONSTRUCTION");
@@ -154,14 +153,13 @@ public class CostEstimatorUpgradeTest {
         req.setCity("New Delhi");
         req.setTotalBuildUpAreaSqFt(new BigDecimal("3000"));
         req.setHasBasement(true);
-        req.setBasementAreaSqFt(BigDecimal.ZERO); // Empty/zero basement
+        req.setBasementAreaSqFt(BigDecimal.ZERO); // Empty/zero basement is now non-blocking
         req.setNumberOfFloors(1);
         req.setFloors(List.of(new FloorRequirementDto(0, "Ground Floor", new BigDecimal("2500"))));
 
         CostEstimationResponseDto res = estimatorService.calculate(req);
-        assertFalse(res.isSuccess());
-        assertEquals("BASEMENT_AREA_REQUIRED", res.getErrorCode());
-        assertNull(res.getTotal());
+        assertTrue(res.isSuccess());
+        assertNotNull(res.getTotal());
 
         // Now provide valid basement area
         req.setBasementAreaSqFt(new BigDecimal("1000"));
@@ -309,7 +307,7 @@ public class CostEstimatorUpgradeTest {
     }
 
     @Test
-    @DisplayName("TEST J: Reject when Room Program Area exceeds Floor Capacity")
+    @DisplayName("TEST J: Allow Room Program Area exceeding Floor Capacity (informational status only, non-blocking)")
     void testRoomProgramExceedsFloorCapacity() {
         FloorRequirementDto floor = new FloorRequirementDto(0, "Ground Floor", new BigDecimal("500"));
         // 4 Bedrooms (480 sq ft) + 1 Living Room (224 sq ft) = 704 sq ft + 20% allowance (140.8) = 844.8 > 500
@@ -324,10 +322,9 @@ public class CostEstimatorUpgradeTest {
         req.setFloors(List.of(floor));
 
         CostEstimationResponseDto res = estimatorService.calculate(req);
-        assertFalse(res.isSuccess());
-        assertEquals("ROOM_PROGRAM_EXCEEDS_FLOOR_CAPACITY", res.getErrorCode());
-        assertNull(res.getTotal());
-        assertTrue(res.getMessage().contains("require approximately"));
+        assertTrue(res.isSuccess());
+        assertNotNull(res.getTotal());
+        assertEquals("CAPACITY_EXCEEDED", res.getFloors().get(0).getCapacityStatus());
     }
 
     @Test
@@ -456,7 +453,7 @@ public class CostEstimatorUpgradeTest {
     }
 
     @Test
-    @DisplayName("TEST N: ProjectController rejects project creation when Ground Area > Total Build-up Area")
+    @DisplayName("TEST N: ProjectController accepts project even when Ground Area > Total Build-up Area (constraint removed)")
     void testProjectCreationRejectsInvalidGroundArea() {
         ProjectRepository mockProjectRepo = mock(ProjectRepository.class);
         MarketplaceBackendApplication.UserRepository mockUserRepo = mock(MarketplaceBackendApplication.UserRepository.class);
@@ -469,10 +466,16 @@ public class CostEstimatorUpgradeTest {
         org.springframework.security.core.Authentication auth = mock(org.springframework.security.core.Authentication.class);
         when(auth.getName()).thenReturn("owner@buildbid.com");
 
+        when(mockProjectRepo.save(any(Project.class))).thenAnswer(inv -> {
+            Project p = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(p, "id", 203L);
+            return p;
+        });
+
         ProjectController projectController = new ProjectController(mockProjectRepo, mockUserRepo, estimatorService);
 
         Map<String, Object> payload = new HashMap<>();
-        payload.put("projectTitle", "Invalid Villa");
+        payload.put("projectTitle", "Flexible Villa");
         payload.put("projectType", "New Construction");
         payload.put("totalBuildUpAreaSqFt", 4000);
         payload.put("location", Map.of("state", "Delhi", "city", "New Delhi", "pincode", "110001"));
@@ -481,7 +484,7 @@ public class CostEstimatorUpgradeTest {
         ));
 
         org.springframework.http.ResponseEntity<?> response = projectController.createProject(payload, auth);
-        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, response.getStatusCode());
-        verify(mockProjectRepo, never()).save(any(Project.class));
+        assertEquals(org.springframework.http.HttpStatus.OK, response.getStatusCode());
+        verify(mockProjectRepo).save(any(Project.class));
     }
 }

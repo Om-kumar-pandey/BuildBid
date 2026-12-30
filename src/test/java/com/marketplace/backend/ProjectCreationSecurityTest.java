@@ -25,11 +25,13 @@ import static org.mockito.Mockito.*;
  * Verifies:
  * TEST 1 — Client manipulation ignored (client sends estimatedCost = 1, server recalculates and saves server value)
  * TEST 2 — Missing client estimate calculates and saves successfully
- * TEST 3 — Invalid project inputs (e.g. builtUpArea = 0) returns HTTP 400 and NO project is saved
- * TEST 4 — Rate unavailable returns HTTP 404 and NO project is saved
+ * TEST 3 — Decoupled creation: invalid/incomplete optional estimator input still saves with "Custom Evaluation Required" (never trusts client value)
+ * TEST 4 — Rate unavailable: project still saves with "Custom Evaluation Required" (no HTTP 404)
  * TEST 5 — Frozen project types (Renovation, Home Extension, Interior, Other) are preserved without active estimator routing
  * TEST 6 — Customer ownership derived strictly from authenticated token, client cannot spoof owner
  * TEST 7 — Existing valid project creation behavior preserved with server-authoritative estimate
+ * TEST 8 — Mandatory backend fields: blank projectTitle or projectType rejected with HTTP 400
+ * TEST 9 — Contractor visibility: minimally configured posted project (status OPEN) is returned safely via contractor API
  */
 public class ProjectCreationSecurityTest {
 
@@ -145,33 +147,40 @@ public class ProjectCreationSecurityTest {
     }
 
     @Test
-    @DisplayName("TEST 3: Invalid Project Inputs — builtUpArea = 0 returns HTTP 400 and NO project saved")
+    @DisplayName("TEST 3: Decoupled Creation — Missing/zero optional built-up area still saves project with fallback estimate")
     void testInvalidProjectInputsRejectsAndDoesNotSave() {
         Map<String, Object> payload = new HashMap<>();
         payload.put("projectTitle", "Zero Area Project");
         payload.put("projectType", "New Construction");
-        payload.put("builtUpArea", 0.0); // Invalid built-up area
+        payload.put("builtUpArea", 0.0);
+        payload.put("estimatedCost", "1"); // Malicious client value must still be ignored
         payload.put("floors", 1);
         payload.put("location", Map.of("state", "Karnataka", "city", "Bengaluru"));
 
-        when(costEstimatorService.calculate(any(CostEstimationRequestDto.class)))
-                .thenReturn(CostEstimationResponseDto.failure("Built-up area must be greater than zero.", "INVALID_BUILT_UP_AREA"));
-
         ResponseEntity<?> response = projectController.createProject(payload, mockAuth);
 
-        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        assertEquals(HttpStatus.OK, response.getStatusCode());
 
-        // ATOMICITY: No project must EVER be saved with invalid inputs
-        verify(projectRepository, never()).save(any(Project.class));
+        // Estimator should not fail project creation when optional area is omitted/zero
+        verify(costEstimatorService, never()).calculate(any(CostEstimationRequestDto.class));
+
+        ArgumentCaptor<Project> captor = ArgumentCaptor.forClass(Project.class);
+        verify(projectRepository).save(captor.capture());
+
+        Project saved = captor.getValue();
+        assertEquals("Custom Evaluation Required", saved.getEstimatedCost());
+        assertNotEquals("1", saved.getEstimatedCost());
+        assertEquals("OPEN", saved.getStatus());
     }
 
     @Test
-    @DisplayName("TEST 4: Rate Unavailable — Location with unavailable rates returns HTTP 404 and NO project saved")
+    @DisplayName("TEST 4: Rate Unavailable — Project still saves with Custom Evaluation Required (no HTTP 404)")
     void testRatesUnavailableRejectsAndDoesNotSave() {
         Map<String, Object> payload = new HashMap<>();
         payload.put("projectTitle", "Remote Warehouse");
         payload.put("projectType", "Industrial");
         payload.put("builtUpArea", 10000.0);
+        payload.put("estimatedCost", "99"); // Client value must never be trusted
         payload.put("floors", 1);
         payload.put("location", Map.of("state", "NonExistentState", "city", "RemoteCity"));
 
@@ -180,10 +189,15 @@ public class ProjectCreationSecurityTest {
 
         ResponseEntity<?> response = projectController.createProject(payload, mockAuth);
 
-        assertEquals(HttpStatus.NOT_FOUND, response.getStatusCode());
+        assertEquals(HttpStatus.OK, response.getStatusCode());
 
-        // ATOMICITY: No project saved with null, zero, or missing rates
-        verify(projectRepository, never()).save(any(Project.class));
+        ArgumentCaptor<Project> captor = ArgumentCaptor.forClass(Project.class);
+        verify(projectRepository).save(captor.capture());
+
+        Project saved = captor.getValue();
+        assertEquals("Custom Evaluation Required", saved.getEstimatedCost());
+        assertNotEquals("99", saved.getEstimatedCost());
+        assertEquals("OPEN", saved.getStatus());
     }
 
     @Test
@@ -292,5 +306,66 @@ public class ProjectCreationSecurityTest {
         assertEquals("2026-11-01", saved.getTargetStartDate());
         assertTrue(saved.getEstimatedCost().contains("85,00,000"));
         assertTrue(saved.getEstimatedCost().contains("98,00,000"));
+    }
+
+    @Test
+    @DisplayName("TEST 8: Mandatory Backend Fields — Blank projectTitle or projectType rejected with HTTP 400")
+    void testBlankTitleOrTypeRejected() {
+        Map<String, Object> missingTitle = new HashMap<>();
+        missingTitle.put("projectTitle", "   ");
+        missingTitle.put("projectType", "New Construction");
+
+        ResponseEntity<?> r1 = projectController.createProject(missingTitle, mockAuth);
+        assertEquals(HttpStatus.BAD_REQUEST, r1.getStatusCode());
+
+        Map<String, Object> missingType = new HashMap<>();
+        missingType.put("projectTitle", "Valid Title");
+        missingType.put("projectType", "");
+
+        ResponseEntity<?> r2 = projectController.createProject(missingType, mockAuth);
+        assertEquals(HttpStatus.BAD_REQUEST, r2.getStatusCode());
+
+        verify(projectRepository, never()).save(any(Project.class));
+    }
+
+    @Test
+    @DisplayName("TEST 9: Contractor Visibility — Minimal OPEN project appears safely without leaking customer contact")
+    void testMinimalProjectVisibleToContractor() {
+        Project minimal = new Project();
+        ReflectionTestUtils.setField(minimal, "id", 303L);
+        minimal.setProjectId("PRJ-MIN-303");
+        minimal.setProjectTitle("Simple Boundary Wall");
+        minimal.setProjectType("New Construction");
+        minimal.setCity("Greater Noida");
+        minimal.setState("Uttar Pradesh");
+        minimal.setPincode("201310");
+        minimal.setAddress("Private Plot 12, Sector Alpha");
+        minimal.setDescription("Need 100 ft boundary wall.");
+        minimal.setEstimatedCost("Custom Evaluation Required");
+        minimal.setStatus("OPEN");
+        minimal.setCustomer(mockUser);
+
+        when(projectRepository.findByStatusOrderByCreatedAtDesc("OPEN")).thenReturn(java.util.List.of(minimal));
+
+        Authentication contractorAuth = mock(Authentication.class);
+        when(contractorAuth.getName()).thenReturn("contractor@buildbid.com");
+        doReturn(java.util.List.of(new org.springframework.security.core.authority.SimpleGrantedAuthority("ROLE_CONTRACTOR")))
+                .when(contractorAuth).getAuthorities();
+
+        ResponseEntity<?> listResp = projectController.getContractorProjects(contractorAuth);
+        assertEquals(HttpStatus.OK, listResp.getStatusCode());
+
+        @SuppressWarnings("unchecked")
+        java.util.List<ProjectController.ContractorProjectResponse> items =
+                (java.util.List<ProjectController.ContractorProjectResponse>) listResp.getBody();
+        assertNotNull(items);
+        assertEquals(1, items.size());
+        ProjectController.ContractorProjectResponse dto = items.get(0);
+        assertEquals("Simple Boundary Wall", dto.projectTitle());
+        assertEquals("New Construction", dto.projectType());
+        assertEquals("Greater Noida, Uttar Pradesh 201310", dto.location());
+        assertEquals("Need 100 ft boundary wall.", dto.description());
+        assertFalse(dto.location().contains("Private Plot 12"));
+        assertEquals("OPEN", dto.status());
     }
 }

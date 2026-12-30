@@ -99,24 +99,30 @@ public class ProjectController {
                 project.setProjectId("PRJ-" + System.currentTimeMillis());
             }
 
-            // Map Title & Project Title (Satisfies Cloud MySQL project_title NOT NULL constraint)
-            String title = "BuildBid Project";
+            // Map Title & Project Title (mandatory at backend level; satisfies Cloud MySQL project_title NOT NULL)
+            String title = null;
             if (payload.get("projectTitle") != null && !payload.get("projectTitle").toString().isBlank()) {
-                title = payload.get("projectTitle").toString();
+                title = payload.get("projectTitle").toString().trim();
             } else if (payload.get("title") != null && !payload.get("title").toString().isBlank()) {
-                title = payload.get("title").toString();
+                title = payload.get("title").toString().trim();
+            }
+            if (title == null || title.isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Please enter project title."));
             }
             project.setProjectTitle(title);
             project.setTitle(title);
 
-            // Map Type & Project Type (Satisfies Cloud MySQL project_type NOT NULL constraint)
-            String type = "New Construction";
+            // Map Type & Project Type (mandatory at backend level; satisfies Cloud MySQL project_type NOT NULL)
+            String type = null;
             if (payload.get("projectType") != null && !payload.get("projectType").toString().isBlank()) {
-                type = payload.get("projectType").toString();
+                type = payload.get("projectType").toString().trim();
             } else if (payload.get("projectCategory") != null && !payload.get("projectCategory").toString().isBlank()) {
-                type = payload.get("projectCategory").toString();
+                type = payload.get("projectCategory").toString().trim();
             } else if (payload.get("type") != null && !payload.get("type").toString().isBlank()) {
-                type = payload.get("type").toString();
+                type = payload.get("type").toString().trim();
+            }
+            if (type == null || type.isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Please select project type."));
             }
             project.setProjectType(type);
             project.setType(type);
@@ -209,116 +215,125 @@ public class ProjectController {
             }
 
             // ========================================================
-            // SERVER-AUTHORITATIVE ESTIMATE CALCULATION (STEP 5)
+            // BEST-EFFORT SERVER-AUTHORITATIVE ESTIMATE CALCULATION
+            // Project creation is decoupled from Cost Estimator failures.
+            // Never trust a customer-submitted estimatedCost for active types.
             // ========================================================
             String activeEstimatorType = mapToActiveEstimatorType(type);
 
-            if (activeEstimatorType != null && costEstimatorService != null) {
-                // 1. Total Build-up Area (Phase 2 Upgrade)
-                BigDecimal builtUpAreaSqFt = null;
-                if (payload.get("totalBuildUpAreaSqFt") != null) {
-                    Double t = parseDoubleSafe(payload.get("totalBuildUpAreaSqFt"));
-                    if (t != null && t > 0) builtUpAreaSqFt = BigDecimal.valueOf(t);
-                }
-                if (builtUpAreaSqFt == null && areaVal != null && areaVal > 0) {
-                    builtUpAreaSqFt = BigDecimal.valueOf(areaVal);
-                } else if (builtUpAreaSqFt == null && payload.get("builtUpAreaSqFt") != null) {
-                    Double b = parseDoubleSafe(payload.get("builtUpAreaSqFt"));
-                    if (b != null && b > 0) builtUpAreaSqFt = BigDecimal.valueOf(b);
-                }
+            if (activeEstimatorType != null) {
+                String fallbackEstimate = "Custom Evaluation Required";
+                String resolvedEstimate = fallbackEstimate;
 
-                // 2. Basement area
-                BigDecimal basementAreaSqFt = BigDecimal.ZERO;
-                boolean hasBasement = false;
-                if (payload.get("hasBasement") != null) {
-                    Object hb = payload.get("hasBasement");
-                    hasBasement = Boolean.TRUE.equals(hb) || "true".equalsIgnoreCase(hb.toString()) || "yes".equalsIgnoreCase(hb.toString());
-                }
-                if (hasBasement) {
-                    Object bDetails = payload.get("basementDetails");
-                    if (bDetails instanceof Map) {
-                        Double bArea = parseDoubleSafe(((Map<?, ?>) bDetails).get("approxArea"));
-                        if (bArea != null && bArea > 0) {
-                            basementAreaSqFt = BigDecimal.valueOf(bArea);
+                if (costEstimatorService != null) {
+                    try {
+                        // 1. Total Build-up Area (optional for project posting)
+                        BigDecimal builtUpAreaSqFt = null;
+                        if (payload.get("totalBuildUpAreaSqFt") != null) {
+                            Double t = parseDoubleSafe(payload.get("totalBuildUpAreaSqFt"));
+                            if (t != null && t > 0) builtUpAreaSqFt = BigDecimal.valueOf(t);
                         }
-                    } else if (payload.get("basementArea") != null) {
-                        Double bArea = parseDoubleSafe(payload.get("basementArea"));
-                        if (bArea != null && bArea > 0) basementAreaSqFt = BigDecimal.valueOf(bArea);
-                    } else if (payload.get("basementAreaSqFt") != null) {
-                        Double bArea = parseDoubleSafe(payload.get("basementAreaSqFt"));
-                        if (bArea != null && bArea > 0) basementAreaSqFt = BigDecimal.valueOf(bArea);
+                        if (builtUpAreaSqFt == null && areaVal != null && areaVal > 0) {
+                            builtUpAreaSqFt = BigDecimal.valueOf(areaVal);
+                        } else if (builtUpAreaSqFt == null && payload.get("builtUpAreaSqFt") != null) {
+                            Double b = parseDoubleSafe(payload.get("builtUpAreaSqFt"));
+                            if (b != null && b > 0) builtUpAreaSqFt = BigDecimal.valueOf(b);
+                        }
+
+                        // Only invoke estimator when we have a positive area and state
+                        String estimatorState = locState != null ? locState.trim() : "";
+                        if (estimatorState.equalsIgnoreCase("Delhi (NCT)")) {
+                            estimatorState = "Delhi";
+                        }
+
+                        if (builtUpAreaSqFt != null && builtUpAreaSqFt.compareTo(BigDecimal.ZERO) > 0 && !estimatorState.isBlank()) {
+                            // 2. Basement area (optional)
+                            BigDecimal basementAreaSqFt = BigDecimal.ZERO;
+                            boolean hasBasement = false;
+                            if (payload.get("hasBasement") != null) {
+                                Object hb = payload.get("hasBasement");
+                                hasBasement = Boolean.TRUE.equals(hb) || "true".equalsIgnoreCase(hb.toString()) || "yes".equalsIgnoreCase(hb.toString());
+                            }
+                            if (hasBasement) {
+                                Object bDetails = payload.get("basementDetails");
+                                if (bDetails instanceof Map) {
+                                    Double bArea = parseDoubleSafe(((Map<?, ?>) bDetails).get("approxArea"));
+                                    if (bArea != null && bArea > 0) {
+                                        basementAreaSqFt = BigDecimal.valueOf(bArea);
+                                    }
+                                } else if (payload.get("basementArea") != null) {
+                                    Double bArea = parseDoubleSafe(payload.get("basementArea"));
+                                    if (bArea != null && bArea > 0) basementAreaSqFt = BigDecimal.valueOf(bArea);
+                                } else if (payload.get("basementAreaSqFt") != null) {
+                                    Double bArea = parseDoubleSafe(payload.get("basementAreaSqFt"));
+                                    if (bArea != null && bArea > 0) basementAreaSqFt = BigDecimal.valueOf(bArea);
+                                }
+                            }
+
+                            // 3. Floor count
+                            int floorCount = 1;
+                            if (payload.get("floorsCount") != null) {
+                                Double fc = parseDoubleSafe(payload.get("floorsCount"));
+                                if (fc != null && fc >= 1) floorCount = fc.intValue();
+                            } else if (payload.get("floors") != null) {
+                                Object fObj = payload.get("floors");
+                                if (fObj instanceof Number) {
+                                    floorCount = ((Number) fObj).intValue();
+                                } else if (fObj instanceof String) {
+                                    String fStr = ((String) fObj).trim();
+                                    try {
+                                        floorCount = Integer.parseInt(fStr);
+                                    } catch (NumberFormatException ignored) {
+                                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(fStr);
+                                        if (m.find()) floorCount = Integer.parseInt(m.group());
+                                    }
+                                } else if (fObj instanceof List) {
+                                    int listSize = ((List<?>) fObj).size();
+                                    if (listSize > 0) floorCount = listSize;
+                                }
+                            }
+                            if (floorCount < 1) floorCount = 1;
+
+                            // 4. Parse floor requirements if provided
+                            List<FloorRequirementDto> parsedFloors = parseFloorRequirements(payload.get("floors"));
+                            if (parsedFloors.isEmpty() && payload.get("floorsData") != null) {
+                                parsedFloors = parseFloorRequirements(payload.get("floorsData"));
+                            }
+
+                            // 5. Construct server-side authoritative CostEstimationRequestDto
+                            CostEstimationRequestDto estReq = new CostEstimationRequestDto(
+                                    activeEstimatorType,
+                                    estimatorState,
+                                    locCity != null ? locCity.trim() : null,
+                                    null,
+                                    locPincode != null ? locPincode.trim() : null,
+                                    builtUpAreaSqFt,
+                                    hasBasement,
+                                    basementAreaSqFt,
+                                    floorCount,
+                                    "STANDARD",
+                                    parsedFloors
+                            );
+
+                            // 6. Best-effort authoritative CostEstimator calculation
+                            CostEstimationResponseDto estRes = costEstimatorService.calculate(estReq);
+
+                            if (estRes != null && estRes.isSuccess() && estRes.getTotal() != null
+                                    && estRes.getTotal().getLow() != null && estRes.getTotal().getHigh() != null) {
+                                resolvedEstimate = "\u20B9" + formatIndianCurrency(estRes.getTotal().getLow()) +
+                                        " \u2013 \u20B9" + formatIndianCurrency(estRes.getTotal().getHigh());
+                            } else {
+                                System.out.println("Cost estimation skipped/unavailable during project creation: "
+                                        + (estRes != null ? estRes.getErrorCode() : "null response"));
+                            }
+                        }
+                    } catch (Exception estEx) {
+                        System.err.println("Best-effort cost estimation error during project creation: " + estEx.getMessage());
                     }
                 }
 
-                // 3. Floor count
-                int floorCount = 1;
-                if (payload.get("floorsCount") != null) {
-                    Double fc = parseDoubleSafe(payload.get("floorsCount"));
-                    if (fc != null && fc >= 1) floorCount = fc.intValue();
-                } else if (payload.get("floors") != null) {
-                    Object fObj = payload.get("floors");
-                    if (fObj instanceof Number) {
-                        floorCount = ((Number) fObj).intValue();
-                    } else if (fObj instanceof String) {
-                        String fStr = ((String) fObj).trim();
-                        try {
-                            floorCount = Integer.parseInt(fStr);
-                        } catch (NumberFormatException ignored) {
-                            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\d+").matcher(fStr);
-                            if (m.find()) floorCount = Integer.parseInt(m.group());
-                        }
-                    } else if (fObj instanceof List) {
-                        int listSize = ((List<?>) fObj).size();
-                        if (listSize > 0) floorCount = listSize;
-                    }
-                }
-                if (floorCount < 1) floorCount = 1;
-
-                String qualityTier = "STANDARD";
-                if (payload.get("qualityTier") != null && !payload.get("qualityTier").toString().isBlank()) {
-                    String q = payload.get("qualityTier").toString().trim().toUpperCase();
-                    if (q.equalsIgnoreCase("STANDARD")) qualityTier = "STANDARD";
-                }
-
-                // 4. Parse floor requirements if provided
-                List<FloorRequirementDto> parsedFloors = parseFloorRequirements(payload.get("floors"));
-                if (parsedFloors.isEmpty() && payload.get("floorsData") != null) {
-                    parsedFloors = parseFloorRequirements(payload.get("floorsData"));
-                }
-
-                // 5. Construct server-side authoritative CostEstimationRequestDto
-                CostEstimationRequestDto estReq = new CostEstimationRequestDto(
-                        activeEstimatorType,
-                        locState != null ? locState.trim() : "",
-                        locCity != null ? locCity.trim() : null,
-                        null,
-                        locPincode != null ? locPincode.trim() : null,
-                        builtUpAreaSqFt,
-                        hasBasement,
-                        basementAreaSqFt,
-                        floorCount,
-                        qualityTier,
-                        parsedFloors
-                );
-
-                // 6. Execute authoritative CostEstimator calculation
-                CostEstimationResponseDto estRes = costEstimatorService.calculate(estReq);
-
-                if (!estRes.isSuccess()) {
-                    // Calculation failed or rates unavailable: Atomic guard - DO NOT SAVE PROJECT
-                    HttpStatus status = "RATES_UNAVAILABLE".equals(estRes.getErrorCode())
-                            ? HttpStatus.NOT_FOUND
-                            : HttpStatus.BAD_REQUEST;
-                    return ResponseEntity.status(status).body(Map.of(
-                            "error", estRes.getMessage() != null ? estRes.getMessage() : "Cost estimation failed.",
-                            "errorCode", estRes.getErrorCode() != null ? estRes.getErrorCode() : "ESTIMATION_FAILED"
-                    ));
-                }
-
-                // 6. Set server-authoritative calculated estimate (ignoring any client value)
-                String serverCost = "\u20B9" + formatIndianCurrency(estRes.getTotal().getLow()) +
-                        " \u2013 \u20B9" + formatIndianCurrency(estRes.getTotal().getHigh());
-                project.setEstimatedCost(serverCost);
+                // Always use server-computed estimate or fallback — NEVER trust client estimatedCost
+                project.setEstimatedCost(resolvedEstimate);
 
             } else {
                 // Frozen project types (Renovation, Home Extension, Interior, Other):
@@ -749,6 +764,27 @@ public class ProjectController {
                                     len != null ? BigDecimal.valueOf(len) : null,
                                     wid != null ? BigDecimal.valueOf(wid) : null,
                                     a != null ? BigDecimal.valueOf(a) : null));
+                        }
+                    }
+                    dto.setCustomDimensions(customDims);
+                } else if (map.get("customDimensions") instanceof List) {
+                    List<?> cdList = (List<?>) map.get("customDimensions");
+                    Map<String, CustomRoomDimensionDto> customDims = new HashMap<>();
+                    for (int j = 0; j < cdList.size(); j++) {
+                        Object cdObj = cdList.get(j);
+                        if (cdObj instanceof Map) {
+                            Map<?, ?> dimMap = (Map<?, ?>) cdObj;
+                            String roomType = dimMap.get("roomType") != null ? dimMap.get("roomType").toString() : null;
+                            String roomIndex = dimMap.get("roomIndex") != null ? dimMap.get("roomIndex").toString() : String.valueOf(j + 1);
+                            if (roomType != null && !roomType.isBlank()) {
+                                Double len = parseDoubleSafe(dimMap.get("lengthFt"));
+                                Double wid = parseDoubleSafe(dimMap.get("widthFt"));
+                                Double a = parseDoubleSafe(dimMap.get("areaSqFt"));
+                                customDims.put(roomType + "_" + roomIndex, new CustomRoomDimensionDto(
+                                        len != null ? BigDecimal.valueOf(len) : null,
+                                        wid != null ? BigDecimal.valueOf(wid) : null,
+                                        a != null ? BigDecimal.valueOf(a) : null));
+                            }
                         }
                     }
                     dto.setCustomDimensions(customDims);

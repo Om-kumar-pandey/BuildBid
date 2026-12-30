@@ -429,19 +429,7 @@ public class CostEstimatorService {
         }
         bundle.declaredTotalBuildUpArea = totalBuildUp.setScale(2, RoundingMode.HALF_UP);
 
-        // Basement Area Validation (Phase 3 & 10)
-        boolean hasBasement = Boolean.TRUE.equals(req.getHasBasement()) ||
-                (req.getBasementAreaSqFt() != null && req.getBasementAreaSqFt().compareTo(BigDecimal.ZERO) > 0);
-
-        if (hasBasement) {
-            if (req.getBasementAreaSqFt() == null || req.getBasementAreaSqFt().compareTo(BigDecimal.ZERO) <= 0) {
-                return CostEstimationResponseDto.validationFailure(
-                        "Basement is enabled. Please enter the approximate Basement Build-up Area.",
-                        "BASEMENT_AREA_REQUIRED",
-                        List.of(new CostEstimationResponseDto.ValidationErrorDto("basementAreaSqFt", "BASEMENT_AREA_REQUIRED", "Basement is enabled. Please enter the approximate Basement Build-up Area."))
-                );
-            }
-        }
+        // Basement Area Validation (keep negative-area protection; missing basement area is non-blocking)
         if (req.getBasementAreaSqFt() != null && req.getBasementAreaSqFt().compareTo(BigDecimal.ZERO) < 0) {
             return CostEstimationResponseDto.failure("Basement area cannot be negative.", "INVALID_BASEMENT_AREA");
         }
@@ -455,8 +443,6 @@ public class CostEstimatorService {
 
         // Case A: Explicit floor-by-floor requirements provided
         if (inputFloors != null && !inputFloors.isEmpty()) {
-            List<CostEstimationResponseDto.ValidationErrorDto> errors = new ArrayList<>();
-
             // Build map of inputs by floor number
             Map<Integer, FloorRequirementDto> floorInputMap = new LinkedHashMap<>();
             for (FloorRequirementDto f : inputFloors) {
@@ -480,30 +466,18 @@ public class CostEstimatorService {
                 FloorRequirementDto resolvedF;
 
                 if (i == 0) {
-                    // Ground floor must be manual
-                    if (inputF == null || inputF.getDeclaredAreaSqFt() == null || inputF.getDeclaredAreaSqFt().compareTo(BigDecimal.ZERO) <= 0) {
-                        errors.add(new CostEstimationResponseDto.ValidationErrorDto(
-                                "groundFloorArea", "GROUND_AREA_REQUIRED", "Ground Floor Area must be greater than zero.", 0));
-                        return CostEstimationResponseDto.validationFailure("Ground Floor Area must be greater than zero.", "GROUND_AREA_REQUIRED", errors);
+                    // Ground floor: accept any provided configuration; fall back to total build-up area if omitted
+                    if (inputF != null) {
+                        resolvedF = inputF.deepCopy(0, floorName, FloorRequirementDto.COPY_MODE_MANUAL, null);
+                    } else {
+                        resolvedF = new FloorRequirementDto(0, floorName, bundle.declaredTotalBuildUpArea);
+                    }
+                    if (resolvedF.getDeclaredAreaSqFt() == null || resolvedF.getDeclaredAreaSqFt().compareTo(BigDecimal.ZERO) <= 0) {
+                        resolvedF.setDeclaredAreaSqFt(bundle.declaredTotalBuildUpArea);
                     }
 
-                    BigDecimal groundArea = inputF.getDeclaredAreaSqFt();
-                    // Ground Floor Area <= Proposed Ground Built-up Area (Phase 2)
-                    if (groundArea.compareTo(bundle.declaredTotalBuildUpArea) > 0) {
-                        errors.add(new CostEstimationResponseDto.ValidationErrorDto(
-                                "groundFloorArea", "GROUND_AREA_EXCEEDS_TOTAL", "Ground Floor Area cannot exceed Proposed Ground Built-up Area.", 0));
-                        return CostEstimationResponseDto.validationFailure("Ground Floor Area cannot exceed Proposed Ground Built-up Area.", "GROUND_AREA_EXCEEDS_TOTAL", errors);
-                    }
-
-                    resolvedF = inputF.deepCopy(0, floorName, FloorRequirementDto.COPY_MODE_MANUAL, null);
-
-                } else if (FloorRequirementDto.COPY_MODE_SAME_AS_FIRST.equalsIgnoreCase(copyMode)) {
+                } else if (FloorRequirementDto.COPY_MODE_SAME_AS_FIRST.equalsIgnoreCase(copyMode) && resolvedList.size() >= 2) {
                     // Same as First Floor
-                    if (resolvedList.size() < 2) {
-                        errors.add(new CostEstimationResponseDto.ValidationErrorDto(
-                                "copyMode", "FIRST_FLOOR_INCOMPLETE", "Please complete First Floor requirements before copying them to another floor.", i));
-                        return CostEstimationResponseDto.validationFailure("Please complete First Floor requirements before copying them to another floor.", "FIRST_FLOOR_INCOMPLETE", errors);
-                    }
                     FloorRequirementDto firstFloor = resolvedList.get(1);
                     resolvedF = firstFloor.deepCopy(i, floorName, FloorRequirementDto.COPY_MODE_SAME_AS_FIRST, 1);
                     if (inputF != null) {
@@ -515,32 +489,26 @@ public class CostEstimatorService {
                         }
                     }
 
-                } else if (FloorRequirementDto.COPY_MODE_SAME_AS_PREVIOUS.equalsIgnoreCase(copyMode)) {
+                } else if (FloorRequirementDto.COPY_MODE_SAME_AS_PREVIOUS.equalsIgnoreCase(copyMode) && !resolvedList.isEmpty()) {
                     // Same as Previous Floor
-                    if (resolvedList.isEmpty()) {
-                        errors.add(new CostEstimationResponseDto.ValidationErrorDto(
-                                "copyMode", "PREVIOUS_FLOOR_INCOMPLETE", "Previous floor configuration could not be resolved.", i));
-                        return CostEstimationResponseDto.validationFailure("Previous floor configuration could not be resolved.", "PREVIOUS_FLOOR_INCOMPLETE", errors);
-                    }
                     FloorRequirementDto prevFloor = resolvedList.get(i - 1);
                     resolvedF = prevFloor.deepCopy(i, floorName, FloorRequirementDto.COPY_MODE_SAME_AS_PREVIOUS, i - 1);
+                    if (inputF != null && inputF.getDeclaredAreaSqFt() != null && inputF.getDeclaredAreaSqFt().compareTo(BigDecimal.ZERO) > 0) {
+                        resolvedF.setDeclaredAreaSqFt(inputF.getDeclaredAreaSqFt());
+                    }
 
                 } else {
-                    // Manual mode for upper floor
-                    if (inputF == null || inputF.getDeclaredAreaSqFt() == null || inputF.getDeclaredAreaSqFt().compareTo(BigDecimal.ZERO) <= 0) {
-                        errors.add(new CostEstimationResponseDto.ValidationErrorDto(
-                                "declaredAreaSqFt", "FLOOR_AREA_REQUIRED", "Floor area for " + floorName + " must be greater than zero.", i));
-                        return CostEstimationResponseDto.validationFailure("Floor area for " + floorName + " must be greater than zero.", "FLOOR_AREA_REQUIRED", errors);
+                    // Manual mode (or graceful fallback if copy source is unavailable)
+                    if (inputF != null) {
+                        resolvedF = inputF.deepCopy(i, floorName, FloorRequirementDto.COPY_MODE_MANUAL, null);
+                    } else {
+                        resolvedF = new FloorRequirementDto(i, floorName, bundle.declaredTotalBuildUpArea);
                     }
-                    resolvedF = inputF.deepCopy(i, floorName, FloorRequirementDto.COPY_MODE_MANUAL, null);
-                }
-
-                // Parking Rule: Upper floors (all floors above ground) MUST NEVER have Parking
-                if (i > 0 && resolvedF.getRooms() != null) {
-                    resolvedF.getRooms().remove("Parking");
-                    resolvedF.getRooms().remove("Parking Space");
-                    if (resolvedF.getCustomDimensions() != null) {
-                        resolvedF.getCustomDimensions().keySet().removeIf(k -> k.toLowerCase().startsWith("parking"));
+                    if (resolvedF.getDeclaredAreaSqFt() == null || resolvedF.getDeclaredAreaSqFt().compareTo(BigDecimal.ZERO) <= 0) {
+                        BigDecimal fallbackArea = !resolvedList.isEmpty() && resolvedList.get(0).getDeclaredAreaSqFt() != null
+                                ? resolvedList.get(0).getDeclaredAreaSqFt()
+                                : bundle.declaredTotalBuildUpArea;
+                        resolvedF.setDeclaredAreaSqFt(fallbackArea);
                     }
                 }
 
@@ -557,7 +525,7 @@ public class CostEstimatorService {
                 aggregateFloorArea = aggregateFloorArea.add(f.getDeclaredAreaSqFt());
             }
 
-            // Room Program & Floor Capacity Verification (Phases 13-16)
+            // Room Program calculation (informational only — floor capacity restriction disabled)
             for (int i = 0; i < resolvedList.size(); i++) {
                 FloorRequirementDto f = resolvedList.get(i);
                 FloorProgramDetails prog = calculateFloorProgram(f, planningAllowanceRatio);
@@ -566,15 +534,8 @@ public class CostEstimatorService {
                 bundle.totalRoomProgramArea = bundle.totalRoomProgramArea.add(prog.roomProgramArea);
                 bundle.totalPlanningAllowance = bundle.totalPlanningAllowance.add(prog.planningAllowance);
 
-                // Capacity check: requiredFloorArea <= declaredFloorArea
                 if (prog.roomProgramArea.compareTo(BigDecimal.ZERO) > 0 && prog.requiredProgramArea.compareTo(f.getDeclaredAreaSqFt()) > 0) {
                     prog.isValidCapacity = false;
-                    String errMsg = "Your selected room requirements for " + f.getFloorName() + " require approximately " +
-                            prog.requiredProgramArea.setScale(0, RoundingMode.HALF_UP) + " sq ft (including planning/circulation allowance), but this floor is only " +
-                            f.getDeclaredAreaSqFt().setScale(0, RoundingMode.HALF_UP) + " sq ft. Please increase the floor area or adjust room requirements.";
-                    errors.add(new CostEstimationResponseDto.ValidationErrorDto(
-                            "roomProgram", "ROOM_PROGRAM_EXCEEDS_FLOOR_CAPACITY", errMsg, i));
-                    return CostEstimationResponseDto.validationFailure(errMsg, "ROOM_PROGRAM_EXCEEDS_FLOOR_CAPACITY", errors);
                 }
             }
 

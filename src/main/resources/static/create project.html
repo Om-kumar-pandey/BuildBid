@@ -203,18 +203,18 @@
 
           <div class="form-grid-2">
             <div class="field-group full-width">
-              <label>Project Title * <span class="hi-sub">प्रोजेक्ट का नाम *</span></label>
-              <input type="text" id="projectTitleInput" class="form-input" placeholder="e.g. 4 BHK Residential House Construction / जैसे 4 BHK मकान निर्माण">
+              <label for="projectTitleInput">Project Title <span class="required-star" aria-hidden="true">*</span> <span class="hi-sub">प्रोजेक्ट का नाम <span class="required-star" aria-hidden="true">*</span></span></label>
+              <input type="text" id="projectTitleInput" class="form-input" placeholder="e.g. 4 BHK Residential House Construction / जैसे 4 BHK मकान निर्माण" aria-required="true">
             </div>
 
             <div class="field-group">
-              <label>City / District * <span class="hi-sub">शहर / ज़िला *</span></label>
-              <input type="text" id="cityInput" class="form-input" placeholder="e.g. Greater Noida / जैसे ग्रेटर नोएडा" oninput="updateLocationInfo()">
+              <label for="cityInput">City / District <span class="required-star" aria-hidden="true">*</span> <span class="hi-sub">शहर / ज़िला <span class="required-star" aria-hidden="true">*</span></span></label>
+              <input type="text" id="cityInput" class="form-input" placeholder="e.g. Greater Noida / जैसे ग्रेटर नोएडा" oninput="updateLocationInfo()" aria-required="true">
             </div>
 
             <div class="field-group">
-              <label>State / UT * <span class="hi-sub">राज्य / केंद्र शासित प्रदेश *</span></label>
-              <select id="stateSelect" class="form-input" onchange="updateLocationInfo()">
+              <label for="stateSelect">State / UT <span class="required-star" aria-hidden="true">*</span> <span class="hi-sub">राज्य / केंद्र शासित प्रदेश <span class="required-star" aria-hidden="true">*</span></span></label>
+              <select id="stateSelect" class="form-input" onchange="updateLocationInfo()" aria-required="true">
                 <option value="">Select State / UT (राज्य चुनें)</option>
                 <optgroup label="States / राज्य">
                   <option value="Andhra Pradesh">Andhra Pradesh</option>
@@ -260,13 +260,13 @@
             </div>
 
             <div class="field-group">
-              <label>PIN Code * <span class="hi-sub">पिन कोड *</span></label>
-              <input type="number" id="pincodeInput" class="form-input" placeholder="e.g. 201310 / 6 अंकों का पिन कोड" oninput="handlePincodeInput(this.value)">
+              <label for="pincodeInput">PIN Code <span class="required-star" aria-hidden="true">*</span> <span class="hi-sub">पिन कोड <span class="required-star" aria-hidden="true">*</span></span></label>
+              <input type="text" inputmode="numeric" maxlength="6" id="pincodeInput" class="form-input" placeholder="e.g. 201310 / 6 अंकों का पिन कोड" oninput="handlePincodeInput(this.value)" aria-required="true">
             </div>
 
             <div class="field-group">
-              <label>Complete Site Address * <span class="hi-sub">निर्माण स्थल का पूरा पता *</span></label>
-              <input type="text" id="addressInput" class="form-input" placeholder="Plot No., Sector, Locality / प्लॉट नंबर, सेक्टर, इलाका">
+              <label for="addressInput">Complete Site Address <span class="required-star" aria-hidden="true">*</span> <span class="hi-sub">निर्माण स्थल का पूरा पता <span class="required-star" aria-hidden="true">*</span></span></label>
+              <input type="text" id="addressInput" class="form-input" placeholder="Plot No., Sector, Locality / प्लॉट नंबर, सेक्टर, इलाका" aria-required="true">
             </div>
           </div>
 
@@ -487,7 +487,7 @@
     </div>
   </div>
 
-  <div id="toastContainer" class="toast-container"></div>
+  <div id="toastContainer" class="toast-container" aria-live="polite" aria-atomic="true"></div>
 
   <script src="createproject script.js"></script>
   <script src="layout.js"></script>
