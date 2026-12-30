@@ -311,7 +311,7 @@ public class DatabaseSchemaMigrationService implements ApplicationRunner {
                         INDEX idx_email_outbox_poll (status, next_attempt_at, lease_expires_at),
                         INDEX idx_email_outbox_user_status (user_id, status),
                         INDEX idx_email_outbox_recipient (recipient_email),
-                        CONSTRAINT fk_email_outbox_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+                        CONSTRAINT fk_email_outbox_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
                         CONSTRAINT fk_email_outbox_verif FOREIGN KEY (verification_id) REFERENCES user_verifications(id) ON DELETE SET NULL
                     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
                 """);

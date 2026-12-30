@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS professional_profile_photos (
     height INT NULL,
     created_at DATETIME NOT NULL,
     updated_at DATETIME NULL,
-    CONSTRAINT fk_pro_photo_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    CONSTRAINT fk_pro_photo_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- ============================================================================
@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS email_outbox (
     INDEX idx_email_outbox_poll (status, next_attempt_at, lease_expires_at),
     INDEX idx_email_outbox_user_status (user_id, status),
     INDEX idx_email_outbox_recipient (recipient_email),
-    CONSTRAINT fk_email_outbox_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+    CONSTRAINT fk_email_outbox_user FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
     CONSTRAINT fk_email_outbox_verif FOREIGN KEY (verification_id) REFERENCES user_verifications(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

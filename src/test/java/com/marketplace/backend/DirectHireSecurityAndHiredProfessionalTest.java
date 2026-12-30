@@ -157,6 +157,35 @@ public class DirectHireSecurityAndHiredProfessionalTest {
             }
             return result;
         });
+
+        // Mock requestRepository findAcceptedHiredDirectHireProjections
+        when(requestRepository.findAcceptedHiredDirectHireProjections(anyLong(), anyString())).thenAnswer(invocation -> {
+            Long clientId = invocation.getArgument(0);
+            String status = invocation.getArgument(1);
+            List<HiredProfessionalService.DirectHireProjection> result = new ArrayList<>();
+            for (ClientServiceRequest r : mockDatabase) {
+                if (r.getClient() != null && clientId.equals(r.getClient().getId()) && status.equalsIgnoreCase(r.getStatus())) {
+                    MarketplaceBackendApplication.MarketplaceUser pro = r.getProfessional();
+                    result.add(new HiredProfessionalService.DirectHireProjection(
+                            r.getId(),
+                            r.getRequestId(),
+                            pro != null ? pro.getId() : null,
+                            pro != null ? pro.getName() : null,
+                            pro != null ? pro.getProfilePhotoUrl() : null,
+                            pro != null ? pro.getPhone() : null,
+                            pro != null ? pro.getEmail() : null,
+                            pro != null ? pro.getLocation() : null,
+                            r.getLocation(),
+                            r.getRequestedService(),
+                            r.getCreatedAt(),
+                            r.getUpdatedAt(),
+                            r.getClientBudget(),
+                            r.getProjectScope()
+                    ));
+                }
+            }
+            return result;
+        });
     }
 
     private MarketplaceBackendApplication.MarketplaceUser createTestUser(

@@ -22,6 +22,34 @@ public interface ClientServiceRequestRepository extends JpaRepository<ClientServ
 
     List<ClientServiceRequest> findByClient_IdAndStatusIgnoreCaseOrderByCreatedAtDesc(Long clientId, String status);
 
+    @Query("""
+            SELECT new com.marketplace.backend.HiredProfessionalService$DirectHireProjection(
+                csr.id,
+                csr.requestId,
+                pr.id,
+                pr.name,
+                pr.profilePhotoUrl,
+                pr.phone,
+                pr.email,
+                pr.location,
+                csr.location,
+                csr.requestedService,
+                csr.createdAt,
+                csr.updatedAt,
+                csr.clientBudget,
+                csr.projectScope
+            )
+            FROM ClientServiceRequest csr
+            LEFT JOIN csr.professional pr
+            WHERE csr.client.id = :clientId
+              AND UPPER(csr.status) = UPPER(:status)
+            ORDER BY COALESCE(csr.updatedAt, csr.createdAt) DESC, csr.id DESC
+            """)
+    List<HiredProfessionalService.DirectHireProjection> findAcceptedHiredDirectHireProjections(
+            @Param("clientId") Long clientId,
+            @Param("status") String status
+    );
+
     Optional<ClientServiceRequest> findByRequestId(String requestId);
 
     Optional<ClientServiceRequest> findByIdAndProfessional_Id(Long id, Long professionalId);

@@ -117,6 +117,35 @@ public class PostRequirementHiredProfessionalIntegrationTest {
                             .collect(Collectors.toList());
                 });
 
+        when(requestRepository.findAcceptedHiredDirectHireProjections(anyLong(), anyString()))
+                .thenAnswer(invocation -> {
+                    Long clientId = invocation.getArgument(0);
+                    String status = invocation.getArgument(1);
+                    return mockDirectHireDb.stream()
+                            .filter(r -> r.getClient() != null && clientId.equals(r.getClient().getId()) && status.equalsIgnoreCase(r.getStatus()))
+                            .sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
+                            .map(r -> {
+                                MarketplaceBackendApplication.MarketplaceUser pro = r.getProfessional();
+                                return new HiredProfessionalService.DirectHireProjection(
+                                        r.getId(),
+                                        r.getRequestId(),
+                                        pro != null ? pro.getId() : null,
+                                        pro != null ? pro.getName() : null,
+                                        pro != null ? pro.getProfilePhotoUrl() : null,
+                                        pro != null ? pro.getPhone() : null,
+                                        pro != null ? pro.getEmail() : null,
+                                        pro != null ? pro.getLocation() : null,
+                                        r.getLocation(),
+                                        r.getRequestedService(),
+                                        r.getCreatedAt(),
+                                        r.getUpdatedAt(),
+                                        r.getClientBudget(),
+                                        r.getProjectScope()
+                                );
+                            })
+                            .collect(Collectors.toList());
+                });
+
         // Mock applicationRepository
         when(applicationRepository.findByProjectCustomerIdAndStatusOrderByHiredAtDesc(anyLong(), any(ProjectProfessionalApplication.Status.class)))
                 .thenAnswer(invocation -> {
@@ -133,6 +162,53 @@ public class PostRequirementHiredProfessionalIntegrationTest {
                                 if (da == null) return 1;
                                 if (db == null) return -1;
                                 return db.compareTo(da);
+                            })
+                            .collect(Collectors.toList());
+                });
+
+        when(applicationRepository.findAcceptedHiredApplicationProjections(anyLong(), any(ProjectProfessionalApplication.Status.class)))
+                .thenAnswer(invocation -> {
+                    Long customerId = invocation.getArgument(0);
+                    ProjectProfessionalApplication.Status status = invocation.getArgument(1);
+                    return mockApplicationDb.stream()
+                            .filter(a -> a.getProject() != null && a.getProject().getCustomer() != null
+                                    && customerId.equals(a.getProject().getCustomer().getId())
+                                    && status == a.getStatus())
+                            .sorted((a, b) -> {
+                                LocalDateTime da = a.getHiredAt() != null ? a.getHiredAt() : a.getCreatedAt();
+                                LocalDateTime db = b.getHiredAt() != null ? b.getHiredAt() : b.getCreatedAt();
+                                if (da == null && db == null) return 0;
+                                if (da == null) return 1;
+                                if (db == null) return -1;
+                                return db.compareTo(da);
+                            })
+                            .map(a -> {
+                                Project p = a.getProject();
+                                MarketplaceBackendApplication.MarketplaceUser pro = a.getProfessional();
+                                return new HiredProfessionalService.ApplicationProjection(
+                                        a.getId(),
+                                        a.getApplicationId(),
+                                        p != null ? p.getProjectId() : null,
+                                        p != null ? p.getProjectTitle() : null,
+                                        p != null ? p.getTitle() : null,
+                                        p != null ? p.getLocation() : null,
+                                        p != null ? p.getCity() : null,
+                                        p != null ? p.getDescription() : null,
+                                        pro != null ? pro.getId() : null,
+                                        pro != null ? pro.getName() : null,
+                                        pro != null ? pro.getProfilePhotoUrl() : null,
+                                        pro != null ? pro.getPhone() : null,
+                                        pro != null ? pro.getEmail() : null,
+                                        pro != null ? pro.getLocation() : null,
+                                        a.getTradeRole(),
+                                        a.getHiredAt(),
+                                        a.getCreatedAt(),
+                                        a.getProposedRate(),
+                                        a.getRateType(),
+                                        a.getTeamSize(),
+                                        a.getEstimatedDuration(),
+                                        a.getCoverMessage()
+                                );
                             })
                             .collect(Collectors.toList());
                 });

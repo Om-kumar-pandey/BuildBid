@@ -4,6 +4,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -12,7 +13,8 @@ import java.util.List;
  * BUILDBID — HIRED PROFESSIONAL SERVICE
  * 
  * Manages queries for hired professionals strictly scoped to the authenticated requester.
- * Unifies TWO distinct hiring sources at presentation layer:
+ * Unifies TWO distinct hiring sources at presentation layer using targeted JPQL projections
+ * (avoiding unnecessary full-entity column selects, sensitive user columns, and N+1 lazy loads):
  * 1. Source A: Accepted Direct Hire (ClientServiceRequest where request.client.id == user.id and status == 'Accepted')
  *    Hired Via: DIRECT_HIRE
  * 2. Source B: Accepted Post Requirement (ProjectProfessionalApplication where project.customer.id == user.id and status == 'ACCEPTED')
@@ -20,6 +22,57 @@ import java.util.List;
  */
 @Service
 public class HiredProfessionalService {
+
+    /**
+     * Targeted read-only projection for accepted Direct Hire records.
+     * Selects only the fields needed for HiredProfessionalDto (no password hashes or tokens).
+     */
+    public record DirectHireProjection(
+            Long id,
+            String requestId,
+            Long professionalUserId,
+            String professionalName,
+            String professionalPhotoUrl,
+            String professionalPhone,
+            String professionalEmail,
+            String professionalLocation,
+            String requestLocation,
+            String requestedService,
+            LocalDateTime createdAt,
+            LocalDateTime updatedAt,
+            Double clientBudget,
+            String projectScope
+    ) {}
+
+    /**
+     * Targeted read-only projection for accepted Post Requirement applications.
+     * Selects only 6 columns from projects and 6 columns from users, insulating this endpoint
+     * from unrelated project columns and sensitive user fields.
+     */
+    public record ApplicationProjection(
+            Long id,
+            String applicationId,
+            String projectId,
+            String projectTitle,
+            String title,
+            String projectLocation,
+            String projectCity,
+            String projectDescription,
+            Long professionalUserId,
+            String professionalName,
+            String professionalPhotoUrl,
+            String professionalPhone,
+            String professionalEmail,
+            String professionalLocation,
+            String tradeRole,
+            LocalDateTime hiredAt,
+            LocalDateTime createdAt,
+            Double proposedRate,
+            String rateType,
+            Integer teamSize,
+            String estimatedDuration,
+            String coverMessage
+    ) {}
 
     private final ClientServiceRequestRepository requestRepository;
     private final ProjectProfessionalApplicationRepository applicationRepository;
@@ -49,27 +102,31 @@ public class HiredProfessionalService {
 
         List<HiredProfessionalDto> dtoList = new ArrayList<>();
 
-        // 1. Source A: Direct Hire accepted requests
-        List<ClientServiceRequest> acceptedRequests =
-                requestRepository.findByClient_IdAndStatusIgnoreCaseOrderByCreatedAtDesc(clientUser.getId(), "Accepted");
+        // 1. Source A: Direct Hire accepted requests (targeted projection, LEFT JOIN professional)
+        List<DirectHireProjection> acceptedRequests =
+                requestRepository.findAcceptedHiredDirectHireProjections(clientUser.getId(), "Accepted");
 
         if (acceptedRequests != null && !acceptedRequests.isEmpty()) {
-            for (ClientServiceRequest csr : acceptedRequests) {
-                dtoList.add(mapToDto(csr));
+            for (DirectHireProjection row : acceptedRequests) {
+                if (row != null) {
+                    dtoList.add(mapDirectHireToDto(row));
+                }
             }
         }
 
-        // 2. Source B: Post Requirement accepted applications
+        // 2. Source B: Post Requirement accepted applications (targeted projection, LEFT JOIN professional)
         if (applicationRepository != null) {
-            List<ProjectProfessionalApplication> acceptedApps =
-                    applicationRepository.findByProjectCustomerIdAndStatusOrderByHiredAtDesc(
+            List<ApplicationProjection> acceptedApps =
+                    applicationRepository.findAcceptedHiredApplicationProjections(
                             clientUser.getId(),
                             ProjectProfessionalApplication.Status.ACCEPTED
                     );
 
             if (acceptedApps != null && !acceptedApps.isEmpty()) {
-                for (ProjectProfessionalApplication app : acceptedApps) {
-                    dtoList.add(mapToDto(app));
+                for (ApplicationProjection row : acceptedApps) {
+                    if (row != null) {
+                        dtoList.add(mapApplicationToDto(row));
+                    }
                 }
             }
         }
@@ -86,113 +143,111 @@ public class HiredProfessionalService {
     }
 
     /**
-     * Maps an accepted Direct Hire ClientServiceRequest to HiredProfessionalDto.
-     * Preserves exact existing behavior.
+     * Maps an accepted Direct Hire projection row to HiredProfessionalDto.
+     * Handles orphaned/missing professional references and nullable fields safely.
      */
-    private HiredProfessionalDto mapToDto(ClientServiceRequest csr) {
+    private HiredProfessionalDto mapDirectHireToDto(DirectHireProjection row) {
         HiredProfessionalDto dto = new HiredProfessionalDto();
-        dto.setHiringId(csr.getRequestId() != null ? csr.getRequestId() : ("HIRE-" + csr.getId()));
-        dto.setRequestId(csr.getRequestId());
+        dto.setHiringId(row.requestId() != null ? row.requestId() : ("HIRE-" + row.id()));
+        dto.setRequestId(row.requestId());
 
-        MarketplaceBackendApplication.MarketplaceUser pro = csr.getProfessional();
-        if (pro != null) {
-            dto.setProfessionalUserId(pro.getId());
-            dto.setProfessionalName(pro.getName());
-            dto.setProfilePhotoUrl(pro.getProfilePhotoUrl());
+        if (row.professionalUserId() != null) {
+            dto.setProfessionalUserId(row.professionalUserId());
+            dto.setProfessionalName(row.professionalName());
+            dto.setProfilePhotoUrl(row.professionalPhotoUrl());
             dto.setProfessionalRole("PROFESSIONAL");
-            dto.setPhone(pro.getPhone());
-            dto.setEmail(pro.getEmail());
-            dto.setLocation(pro.getLocation() != null && !pro.getLocation().isBlank()
-                    ? pro.getLocation()
-                    : (csr.getLocation() != null ? csr.getLocation() : ""));
+            dto.setPhone(row.professionalPhone());
+            dto.setEmail(row.professionalEmail());
+            dto.setLocation(row.professionalLocation() != null && !row.professionalLocation().isBlank()
+                    ? row.professionalLocation()
+                    : (row.requestLocation() != null ? row.requestLocation() : ""));
         } else {
-            dto.setLocation(csr.getLocation() != null ? csr.getLocation() : "");
+            dto.setLocation(row.requestLocation() != null ? row.requestLocation() : "");
         }
 
-        dto.setServiceType(csr.getRequestedService());
-        dto.setService(csr.getRequestedService());
-        dto.setHiringDate(csr.getUpdatedAt() != null ? csr.getUpdatedAt() : csr.getCreatedAt());
+        dto.setServiceType(row.requestedService());
+        dto.setService(row.requestedService());
+        dto.setHiringDate(row.updatedAt() != null ? row.updatedAt() : row.createdAt());
         dto.setStatus("ACTIVE");
         dto.setHiredVia("DIRECT_HIRE");
-        dto.setAgreedBudget(csr.getClientBudget());
-        dto.setProjectScope(csr.getProjectScope() != null ? csr.getProjectScope() : "");
+        dto.setAgreedBudget(row.clientBudget());
+        dto.setProjectScope(row.projectScope() != null ? row.projectScope() : "");
 
         return dto;
     }
 
     /**
-     * Maps an accepted Post Requirement ProjectProfessionalApplication to HiredProfessionalDto.
+     * Maps an accepted Post Requirement projection row to HiredProfessionalDto.
      * Populates authoritative hiredAt date, trade role, rate, and project context.
+     * Handles orphaned/missing professional references and nullable fields safely.
      */
-    private HiredProfessionalDto mapToDto(ProjectProfessionalApplication app) {
+    private HiredProfessionalDto mapApplicationToDto(ApplicationProjection row) {
         HiredProfessionalDto dto = new HiredProfessionalDto();
-        dto.setHiringId(app.getApplicationId() != null ? app.getApplicationId() : ("APP-" + app.getId()));
+        String fallbackAppId = row.applicationId() != null ? row.applicationId() : ("APP-" + row.id());
+        dto.setHiringId(fallbackAppId);
 
-        Project project = app.getProject();
-        String projId = project != null && project.getProjectId() != null ? project.getProjectId() : null;
-        dto.setRequestId(projId != null ? projId : (app.getApplicationId() != null ? app.getApplicationId() : ("APP-" + app.getId())));
+        String projId = row.projectId() != null ? row.projectId() : null;
+        dto.setRequestId(projId != null ? projId : fallbackAppId);
 
-        MarketplaceBackendApplication.MarketplaceUser pro = app.getProfessional();
-        if (pro != null) {
-            dto.setProfessionalUserId(pro.getId());
-            dto.setProfessionalName(pro.getName());
-            dto.setProfilePhotoUrl(pro.getProfilePhotoUrl());
+        if (row.professionalUserId() != null) {
+            dto.setProfessionalUserId(row.professionalUserId());
+            dto.setProfessionalName(row.professionalName());
+            dto.setProfilePhotoUrl(row.professionalPhotoUrl());
             dto.setProfessionalRole("PROFESSIONAL");
-            dto.setPhone(pro.getPhone());
-            dto.setEmail(pro.getEmail());
-            dto.setLocation(pro.getLocation() != null && !pro.getLocation().isBlank()
-                    ? pro.getLocation()
-                    : (project != null && project.getLocation() != null && !project.getLocation().isBlank()
-                            ? project.getLocation()
-                            : (project != null && project.getCity() != null ? project.getCity() : "")));
+            dto.setPhone(row.professionalPhone());
+            dto.setEmail(row.professionalEmail());
+            dto.setLocation(row.professionalLocation() != null && !row.professionalLocation().isBlank()
+                    ? row.professionalLocation()
+                    : (row.projectLocation() != null && !row.projectLocation().isBlank()
+                            ? row.projectLocation()
+                            : (row.projectCity() != null ? row.projectCity() : "")));
         } else {
-            dto.setLocation(project != null && project.getLocation() != null ? project.getLocation() : "");
+            dto.setLocation(row.projectLocation() != null && !row.projectLocation().isBlank()
+                    ? row.projectLocation()
+                    : (row.projectCity() != null ? row.projectCity() : ""));
         }
 
-        dto.setServiceType(app.getTradeRole());
-        dto.setService(app.getTradeRole());
-        dto.setHiringDate(app.getHiredAt() != null ? app.getHiredAt() : app.getCreatedAt());
+        dto.setServiceType(row.tradeRole());
+        dto.setService(row.tradeRole());
+        dto.setHiringDate(row.hiredAt() != null ? row.hiredAt() : row.createdAt());
         dto.setStatus("ACTIVE");
         dto.setHiredVia("POST_REQUIREMENT");
-        dto.setAgreedBudget(app.getProposedRate());
+        dto.setAgreedBudget(row.proposedRate());
 
         // Contextual project scope preview
+        String resolvedTitle = row.projectTitle() != null && !row.projectTitle().isBlank()
+                ? row.projectTitle()
+                : row.title();
         StringBuilder scope = new StringBuilder();
-        if (project != null) {
-            String pTitle = project.getProjectTitle() != null && !project.getProjectTitle().isBlank()
-                    ? project.getProjectTitle()
-                    : project.getTitle();
-            if (pTitle != null && !pTitle.isBlank()) {
-                scope.append("Project: ").append(pTitle);
-            }
+        if (resolvedTitle != null && !resolvedTitle.isBlank()) {
+            scope.append("Project: ").append(resolvedTitle);
         }
-        if (app.getCoverMessage() != null && !app.getCoverMessage().isBlank()) {
+        if (row.coverMessage() != null && !row.coverMessage().isBlank()) {
             if (scope.length() > 0) {
                 scope.append(" — ");
             }
-            scope.append(app.getCoverMessage().trim());
-        } else if (project != null && project.getDescription() != null && !project.getDescription().isBlank()) {
+            scope.append(row.coverMessage().trim());
+        } else if (row.projectDescription() != null && !row.projectDescription().isBlank()) {
             if (scope.length() > 0) {
                 scope.append(" — ");
             }
-            scope.append(project.getDescription().trim());
+            scope.append(row.projectDescription().trim());
         }
         if (scope.length() == 0) {
-            scope.append("Post requirement engagement for ").append(app.getTradeRole()).append(".");
+            String tradeLabel = (row.tradeRole() != null && !row.tradeRole().isBlank())
+                    ? row.tradeRole()
+                    : "specialized trade";
+            scope.append("Post requirement engagement for ").append(tradeLabel).append(".");
         }
         dto.setProjectScope(scope.toString());
 
         // Context enrichment fields
-        if (project != null) {
-            dto.setProjectId(projId);
-            dto.setProjectTitle(project.getProjectTitle() != null && !project.getProjectTitle().isBlank()
-                    ? project.getProjectTitle()
-                    : project.getTitle());
-        }
-        dto.setTradeRole(app.getTradeRole());
-        dto.setRateType(app.getRateType());
-        dto.setTeamSize(app.getTeamSize());
-        dto.setEstimatedDuration(app.getEstimatedDuration());
+        dto.setProjectId(projId);
+        dto.setProjectTitle(resolvedTitle);
+        dto.setTradeRole(row.tradeRole());
+        dto.setRateType(row.rateType());
+        dto.setTeamSize(row.teamSize());
+        dto.setEstimatedDuration(row.estimatedDuration());
 
         return dto;
     }

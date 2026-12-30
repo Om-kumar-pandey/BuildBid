@@ -51,4 +51,41 @@ public interface ProjectProfessionalApplicationRepository extends JpaRepository<
             @Param("customerId") Long customerId,
             @Param("status") ProjectProfessionalApplication.Status status
     );
+
+    @Query("""
+            SELECT new com.marketplace.backend.HiredProfessionalService$ApplicationProjection(
+                a.id,
+                a.applicationId,
+                p.projectId,
+                p.projectTitle,
+                p.title,
+                p.location,
+                p.city,
+                p.description,
+                pr.id,
+                pr.name,
+                pr.profilePhotoUrl,
+                pr.phone,
+                pr.email,
+                pr.location,
+                a.tradeRole,
+                a.hiredAt,
+                a.createdAt,
+                a.proposedRate,
+                a.rateType,
+                a.teamSize,
+                a.estimatedDuration,
+                a.coverMessage
+            )
+            FROM ProjectProfessionalApplication a
+            JOIN a.project p
+            LEFT JOIN a.professional pr
+            WHERE p.customer.id = :customerId
+              AND a.status = :status
+            ORDER BY COALESCE(a.hiredAt, a.createdAt) DESC, a.id DESC
+            """)
+    List<HiredProfessionalService.ApplicationProjection> findAcceptedHiredApplicationProjections(
+            @Param("customerId") Long customerId,
+            @Param("status") ProjectProfessionalApplication.Status status
+    );
 }

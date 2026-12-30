@@ -77,6 +77,7 @@ function resolveUserRole(user) {
 
 let allHiredProfessionals = [];
 let activeUserRole = "CUSTOMER";
+let isFetchingHired = false;
 
 // ============================================================================
 // 3. INITIALIZATION
@@ -461,12 +462,12 @@ function bindEventListeners() {
     });
   }
 
-  // Retry button in error state
+  // Retry button in error state (handler is managed exclusively via retryBtn.onclick in showErrorState)
   const retryBtn = document.getElementById("btnRetryFetch");
   if (retryBtn) {
-    retryBtn.addEventListener("click", () => {
+    retryBtn.onclick = () => {
       fetchHiredProfessionals();
-    });
+    };
   }
 
   // Modal close triggers
@@ -506,12 +507,15 @@ function bindEventListeners() {
 // ============================================================================
 
 async function fetchHiredProfessionals() {
+  if (isFetchingHired) return;
+
   const token = getCleanToken();
   if (!token) {
     showErrorState("Session Expired", "Please log in again to view your hired professionals.", true);
     return;
   }
 
+  isFetchingHired = true;
   setViewState("LOADING");
 
   try {
@@ -563,6 +567,8 @@ async function fetchHiredProfessionals() {
       "Could not reach the BuildBid server. Please check your internet connection and retry.",
       false
     );
+  } finally {
+    isFetchingHired = false;
   }
 }
 
