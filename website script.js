@@ -131,11 +131,398 @@ function showMessage(message) {
 }
 
 async function getResponseData(response) {
+    if (!response) return {};
     try {
+        const contentType = response.headers && response.headers.get
+            ? (response.headers.get("content-type") || "")
+            : "";
+        if (contentType && !contentType.toLowerCase().includes("json")) {
+            return {};
+        }
         return await response.json();
     } catch (error) {
         return {};
     }
+}
+
+// ============================================================
+// AUTH CONNECTIVITY, COLD-START DETECTION & SAFE RETRY HELPERS
+// ============================================================
+const AUTH_CONNECTIVITY_CONFIG = {
+    HEALTH_PROBE_TIMEOUT_MS: 15000,
+    WAKEUP_NOTICE_DELAY_MS: 5000,
+    EXTENDED_WAIT_DELAY_MS: 20000,
+    OVERALL_DEADLINE_MS: 240000,
+    AUTH_POST_TIMEOUT_MS: 60000,
+    POST_RECOVERY_HEALTH_TIMEOUT_MS: 8000,
+    MAX_HEALTH_PROBES: 24,
+    MAX_LOGIN_GATEWAY_RETRIES: 1,
+    BACKOFF_SCHEDULE_MS: [2000, 4000, 6000, 8000],
+    INSTANT_NETWORK_FAIL_THRESHOLD_MS: 2000,
+    FAST_NETWORK_FAIL_COUNT_THRESHOLD: 3,
+    RETRYABLE_GATEWAY_STATUSES: [502, 503, 504],
+    SAFE_LOGIN_RETRY_STATUSES: [502, 503]
+};
+
+const authFlowState = {
+    loginInFlight: false,
+    signupInFlight: false,
+    activeControllers: new Set()
+};
+
+function registerAuthAbortController(controller) {
+    authFlowState.activeControllers.add(controller);
+    return controller;
+}
+
+function unregisterAuthAbortController(controller) {
+    authFlowState.activeControllers.delete(controller);
+}
+
+function abortActiveAuthRequests() {
+    authFlowState.activeControllers.forEach(controller => {
+        try {
+            controller.abort("PAGE_UNLOAD");
+        } catch (e) {}
+    });
+    authFlowState.activeControllers.clear();
+}
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    window.addEventListener("beforeunload", abortActiveAuthRequests);
+}
+
+function getOrCreateAuthStatusElement(form, elementId) {
+    if (!form) return null;
+    let statusEl = document.getElementById(elementId);
+    if (!statusEl) {
+        statusEl = document.createElement("div");
+        statusEl.id = elementId;
+        statusEl.setAttribute("role", "status");
+        statusEl.setAttribute("aria-live", "polite");
+        statusEl.setAttribute("aria-atomic", "true");
+        statusEl.style.marginTop = "12px";
+        statusEl.style.padding = "10px 12px";
+        statusEl.style.borderRadius = "8px";
+        statusEl.style.fontSize = "13px";
+        statusEl.style.lineHeight = "1.45";
+        statusEl.style.display = "none";
+        statusEl.style.alignItems = "center";
+        statusEl.style.gap = "8px";
+        statusEl.style.border = "1px solid transparent";
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn && submitBtn.parentNode) {
+            submitBtn.parentNode.insertBefore(statusEl, submitBtn.nextSibling);
+        } else {
+            form.appendChild(statusEl);
+        }
+    }
+    return statusEl;
+}
+
+function setAuthInlineStatus(statusEl, message, tone = "info") {
+    if (!statusEl) return;
+    if (!message) {
+        statusEl.textContent = "";
+        statusEl.style.display = "none";
+        return;
+    }
+
+    const palette = {
+        info: {
+            bg: "#f8fafc",
+            border: "#e2e8f0",
+            color: "#334155",
+            icon: "fa-solid fa-circle-info"
+        },
+        waiting: {
+            bg: "#fffbeb",
+            border: "#fde68a",
+            color: "#92400e",
+            icon: "fa-solid fa-clock"
+        },
+        success: {
+            bg: "#f0fdf4",
+            border: "#bbf7d0",
+            color: "#166534",
+            icon: "fa-solid fa-circle-check"
+        },
+        error: {
+            bg: "#fef2f2",
+            border: "#fecaca",
+            color: "#991b1b",
+            icon: "fa-solid fa-circle-exclamation"
+        }
+    };
+    const style = palette[tone] || palette.info;
+
+    statusEl.style.display = "flex";
+    statusEl.style.backgroundColor = style.bg;
+    statusEl.style.borderColor = style.border;
+    statusEl.style.color = style.color;
+
+    statusEl.textContent = "";
+    const icon = document.createElement("i");
+    icon.className = style.icon;
+    icon.setAttribute("aria-hidden", "true");
+    icon.style.flexShrink = "0";
+    const textSpan = document.createElement("span");
+    textSpan.textContent = message;
+    statusEl.appendChild(icon);
+    statusEl.appendChild(textSpan);
+}
+
+function setAuthButtonState(submitBtn, label, busy) {
+    if (!submitBtn) return;
+    submitBtn.disabled = !!busy;
+    submitBtn.setAttribute("aria-busy", busy ? "true" : "false");
+    if (busy) {
+        submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> ${label}`;
+    }
+}
+
+function createProgressiveStatusController(options) {
+    const {
+        statusEl,
+        submitBtn,
+        initialMessage,
+        initialBtnLabel,
+        wakeupMessage,
+        wakeupBtnLabel,
+        extendedMessage,
+        extendedBtnLabel
+    } = options;
+
+    let stopped = false;
+    let connected = false;
+    let wakeupTimer = null;
+    let extendedTimer = null;
+
+    setAuthInlineStatus(statusEl, initialMessage, "info");
+    setAuthButtonState(submitBtn, initialBtnLabel, true);
+
+    wakeupTimer = setTimeout(() => {
+        if (stopped || connected) return;
+        setAuthInlineStatus(statusEl, wakeupMessage, "waiting");
+        setAuthButtonState(submitBtn, wakeupBtnLabel, true);
+    }, AUTH_CONNECTIVITY_CONFIG.WAKEUP_NOTICE_DELAY_MS);
+
+    extendedTimer = setTimeout(() => {
+        if (stopped || connected) return;
+        setAuthInlineStatus(statusEl, extendedMessage, "waiting");
+        setAuthButtonState(submitBtn, extendedBtnLabel, true);
+    }, AUTH_CONNECTIVITY_CONFIG.EXTENDED_WAIT_DELAY_MS);
+
+    return {
+        markConnected(message, btnLabel) {
+            if (stopped) return;
+            connected = true;
+            if (wakeupTimer) { clearTimeout(wakeupTimer); wakeupTimer = null; }
+            if (extendedTimer) { clearTimeout(extendedTimer); extendedTimer = null; }
+            setAuthInlineStatus(statusEl, message, "info");
+            setAuthButtonState(submitBtn, btnLabel, true);
+        },
+        markWaiting(message, btnLabel) {
+            if (stopped) return;
+            connected = false;
+            setAuthInlineStatus(statusEl, message, "waiting");
+            setAuthButtonState(submitBtn, btnLabel, true);
+        },
+        stop() {
+            stopped = true;
+            if (wakeupTimer) { clearTimeout(wakeupTimer); wakeupTimer = null; }
+            if (extendedTimer) { clearTimeout(extendedTimer); extendedTimer = null; }
+        }
+    };
+}
+
+function delayMs(ms) {
+    return new Promise(resolve => {
+        setTimeout(resolve, Math.max(0, ms));
+    });
+}
+
+function isDeviceOffline() {
+    return typeof navigator !== "undefined" && navigator.onLine === false;
+}
+
+function isRetryableGatewayStatus(status) {
+    return AUTH_CONNECTIVITY_CONFIG.RETRYABLE_GATEWAY_STATUSES.includes(status);
+}
+
+async function fetchWithTimeout(url, options, timeoutMs) {
+    const controller = registerAuthAbortController(new AbortController());
+    let timedOut = false;
+    const timer = setTimeout(() => {
+        timedOut = true;
+        try {
+            controller.abort("TIMEOUT");
+        } catch (e) {}
+    }, Math.max(1000, timeoutMs));
+
+    try {
+        const response = await fetch(url, {
+            ...options,
+            signal: controller.signal
+        });
+        return response;
+    } catch (error) {
+        if (timedOut) {
+            const timeoutErr = new Error("Request timed out");
+            timeoutErr.name = "TimeoutError";
+            throw timeoutErr;
+        }
+        throw error;
+    } finally {
+        clearTimeout(timer);
+        unregisterAuthAbortController(controller);
+    }
+}
+
+async function probeBackendHealthOnce(timeoutMs) {
+    const startedAt = Date.now();
+    try {
+        const response = await fetchWithTimeout(
+            API_BASE_URL + "/api/health",
+            {
+                method: "GET",
+                headers: { "Accept": "application/json" },
+                cache: "no-store"
+            },
+            timeoutMs
+        );
+        return {
+            ok: response.ok,
+            status: response.status,
+            elapsedMs: Date.now() - startedAt,
+            errorType: null
+        };
+    } catch (error) {
+        const isTimeout = error && (error.name === "TimeoutError" || error.name === "AbortError");
+        return {
+            ok: false,
+            status: 0,
+            elapsedMs: Date.now() - startedAt,
+            errorType: isTimeout ? "TIMEOUT" : "NETWORK"
+        };
+    }
+}
+
+async function ensureBackendReady(deadlineTs) {
+    if (isDeviceOffline()) {
+        return { ready: false, reason: "OFFLINE", lastStatus: 0, attempts: 0 };
+    }
+
+    let attempts = 0;
+    let consecutiveFastNetworkErrors = 0;
+    let sawHttpGatewayError = false;
+    let lastStatus = 0;
+
+    while (attempts < AUTH_CONNECTIVITY_CONFIG.MAX_HEALTH_PROBES) {
+        const remainingMs = deadlineTs - Date.now();
+        if (remainingMs <= 0) {
+            break;
+        }
+
+        attempts += 1;
+        const probeTimeout = Math.min(AUTH_CONNECTIVITY_CONFIG.HEALTH_PROBE_TIMEOUT_MS, remainingMs);
+        const probe = await probeBackendHealthOnce(probeTimeout);
+        lastStatus = probe.status;
+
+        if (probe.ok) {
+            return { ready: true, reason: "UP", lastStatus: probe.status, attempts };
+        }
+
+        if (probe.status === 404 || probe.status === 405) {
+            return { ready: true, reason: "HEALTH_ENDPOINT_MISSING", lastStatus: probe.status, attempts };
+        }
+
+        if (isDeviceOffline()) {
+            return { ready: false, reason: "OFFLINE", lastStatus: 0, attempts };
+        }
+
+        if (isRetryableGatewayStatus(probe.status)) {
+            sawHttpGatewayError = true;
+            consecutiveFastNetworkErrors = 0;
+        } else if (probe.status >= 500) {
+            sawHttpGatewayError = true;
+            consecutiveFastNetworkErrors = 0;
+        } else if (probe.status > 0) {
+            return { ready: false, reason: "SERVER_ERROR", lastStatus: probe.status, attempts };
+        } else if (
+            probe.errorType === "NETWORK" &&
+            probe.elapsedMs < AUTH_CONNECTIVITY_CONFIG.INSTANT_NETWORK_FAIL_THRESHOLD_MS
+        ) {
+            consecutiveFastNetworkErrors += 1;
+            if (
+                !sawHttpGatewayError &&
+                consecutiveFastNetworkErrors >= AUTH_CONNECTIVITY_CONFIG.FAST_NETWORK_FAIL_COUNT_THRESHOLD
+            ) {
+                return { ready: false, reason: "NETWORK_OR_CORS", lastStatus: 0, attempts };
+            }
+        } else {
+            consecutiveFastNetworkErrors = 0;
+        }
+
+        const backoffIndex = Math.min(attempts - 1, AUTH_CONNECTIVITY_CONFIG.BACKOFF_SCHEDULE_MS.length - 1);
+        const waitMs = AUTH_CONNECTIVITY_CONFIG.BACKOFF_SCHEDULE_MS[backoffIndex];
+        const postRemainingMs = deadlineTs - Date.now();
+        if (postRemainingMs <= 1000) {
+            break;
+        }
+        await delayMs(Math.min(waitMs, postRemainingMs - 500));
+    }
+
+    if (sawHttpGatewayError) {
+        return { ready: false, reason: "GATEWAY_UNAVAILABLE", lastStatus, attempts };
+    }
+    return { ready: false, reason: "TIMEOUT", lastStatus, attempts };
+}
+
+function describeConnectivityFailure(reason, lastStatus, isSignup) {
+    const actionLabel = isSignup ? "account creation" : "login";
+    const preserveNote = "Your details are still filled in.";
+
+    if (reason === "OFFLINE") {
+        return {
+            title: "No Internet Connection",
+            message: `You appear to be offline. Please check your internet connection and try ${actionLabel} again. ${preserveNote}`,
+            toastType: "error",
+            statusTone: "error"
+        };
+    }
+    if (reason === "NETWORK_OR_CORS") {
+        return {
+            title: "Server Unreachable",
+            message: `Could not reach the BuildBid server right now. This may be due to a network interruption, firewall, or browser/CORS restriction. ${preserveNote} Please check your connection and try again.`,
+            toastType: "error",
+            statusTone: "error"
+        };
+    }
+    if (reason === "GATEWAY_UNAVAILABLE") {
+        const statusText = lastStatus ? ` (HTTP ${lastStatus})` : "";
+        return {
+            title: "Server Still Starting Up",
+            message: `The BuildBid server is temporarily unavailable or still waking up${statusText}. ${preserveNote} Please wait a moment and try again.`,
+            toastType: "warning",
+            statusTone: "waiting"
+        };
+    }
+    if (reason === "SERVER_ERROR") {
+        const statusText = lastStatus ? ` (HTTP ${lastStatus})` : "";
+        return {
+            title: "Server Error",
+            message: `The BuildBid server returned an unexpected error${statusText}. ${preserveNote} Please try again shortly.`,
+            toastType: "error",
+            statusTone: "error"
+        };
+    }
+    return {
+        title: "Server Taking Longer Than Usual",
+        message: `The BuildBid server is still waking up and did not respond in time. ${preserveNote} Please wait a few seconds and click ${isSignup ? "Create Account" : "Login"} again.`,
+        toastType: "warning",
+        statusTone: "waiting"
+    };
 }
 
 function getInitials(name) {
@@ -970,6 +1357,10 @@ if (loginForm) {
     loginForm.addEventListener("submit", async function(event) {
         event.preventDefault();
 
+        if (authFlowState.loginInFlight) {
+            return;
+        }
+
         const emailInput = loginForm.querySelector('input[name="email"]');
         const passwordInput = loginForm.querySelector('input[name="password"]');
 
@@ -986,31 +1377,140 @@ if (loginForm) {
 
         const submitBtn = loginForm.querySelector('button[type="submit"]');
         const originalBtnText = submitBtn ? submitBtn.innerHTML : "Login";
+        const statusEl = getOrCreateAuthStatusElement(loginForm, "loginConnectionStatus");
 
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Logging in...`;
-        }
+        authFlowState.loginInFlight = true;
+        const deadlineTs = Date.now() + AUTH_CONNECTIVITY_CONFIG.OVERALL_DEADLINE_MS;
+        const progress = createProgressiveStatusController({
+            statusEl,
+            submitBtn,
+            initialMessage: "Connecting to BuildBid server...",
+            initialBtnLabel: "Connecting...",
+            wakeupMessage: "Waking up BuildBid server. Please wait...",
+            wakeupBtnLabel: "Waking up server...",
+            extendedMessage: "BuildBid server is taking longer than usual to respond. Your login request is being handled.",
+            extendedBtnLabel: "Still connecting..."
+        });
 
         try {
-            const response = await fetch(API_BASE_URL + "/api/auth/login", {
-                method: "POST",
-                headers: { 
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
-                },
-                body: JSON.stringify({ 
-                    email: email, 
-                    username: email, 
-                    password: password, 
-                    role: chosenRole 
-                })
-            });
+            // 1. Check backend readiness with idempotent GET /api/health before sending credentials
+            const readiness = await ensureBackendReady(deadlineTs);
+            if (!readiness.ready) {
+                const detail = describeConnectivityFailure(readiness.reason, readiness.lastStatus, false);
+                progress.stop();
+                setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                return;
+            }
+
+            // 2. Backend responded -> proceed with login POST (strictly bounded retries only on 502/503)
+            let response = null;
+            let gatewayRetriesUsed = 0;
+
+            while (true) {
+                const remainingMs = deadlineTs - Date.now();
+                if (remainingMs <= 1000) {
+                    const detail = describeConnectivityFailure("TIMEOUT", 0, false);
+                    progress.stop();
+                    setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                    showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                    return;
+                }
+
+                progress.markConnected("Server connected. Processing your login...", "Processing login...");
+
+                try {
+                    response = await fetchWithTimeout(
+                        API_BASE_URL + "/api/auth/login",
+                        {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "Accept": "application/json"
+                            },
+                            body: JSON.stringify({
+                                email: email,
+                                username: email,
+                                password: password,
+                                role: chosenRole
+                            })
+                        },
+                        Math.min(AUTH_CONNECTIVITY_CONFIG.AUTH_POST_TIMEOUT_MS, remainingMs)
+                    );
+                } catch (postError) {
+                    console.warn("Login request error:", postError && postError.name ? postError.name : "NetworkError");
+                    if (isDeviceOffline()) {
+                        const detail = describeConnectivityFailure("OFFLINE", 0, false);
+                        progress.stop();
+                        setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                        showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                        return;
+                    }
+
+                    // Ambiguous outcome: never auto-resubmit POST. Probe /api/health (read-only) first.
+                    const recoveryProbe = await probeBackendHealthOnce(AUTH_CONNECTIVITY_CONFIG.POST_RECOVERY_HEALTH_TIMEOUT_MS);
+                    progress.stop();
+                    if (recoveryProbe.ok) {
+                        const msg = "The BuildBid server is now online, but your previous login request was interrupted before a response arrived. Your details are still filled in — please click Login to continue.";
+                        setAuthInlineStatus(statusEl, msg, "waiting");
+                        showAuthToast("Please Try Again", msg, "warning", 6500);
+                    } else if (recoveryProbe.status && isRetryableGatewayStatus(recoveryProbe.status)) {
+                        const detail = describeConnectivityFailure("GATEWAY_UNAVAILABLE", recoveryProbe.status, false);
+                        setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                        showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                    } else {
+                        const isTimeout = postError && (postError.name === "TimeoutError" || postError.name === "AbortError");
+                        const detail = describeConnectivityFailure(isTimeout ? "TIMEOUT" : "NETWORK_OR_CORS", 0, false);
+                        setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                        showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                    }
+                    return;
+                }
+
+                // Explicit 502/503: backend origin temporarily unavailable -> wait for health recovery and retry at most once
+                if (
+                    AUTH_CONNECTIVITY_CONFIG.SAFE_LOGIN_RETRY_STATUSES.includes(response.status) &&
+                    gatewayRetriesUsed < AUTH_CONNECTIVITY_CONFIG.MAX_LOGIN_GATEWAY_RETRIES &&
+                    (deadlineTs - Date.now()) > 5000
+                ) {
+                    gatewayRetriesUsed += 1;
+                    progress.markWaiting("Waking up BuildBid server. Please wait...", "Waking up server...");
+                    await delayMs(2000);
+                    const recovered = await ensureBackendReady(deadlineTs);
+                    if (!recovered.ready) {
+                        const detail = describeConnectivityFailure(recovered.reason, recovered.lastStatus || response.status, false);
+                        progress.stop();
+                        setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                        showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                        return;
+                    }
+                    continue;
+                }
+
+                break;
+            }
 
             const data = await getResponseData(response);
 
             if (!response.ok) {
+                progress.stop();
+                if (isRetryableGatewayStatus(response.status)) {
+                    const msg = response.status === 504
+                        ? `The BuildBid server took too long to respond (HTTP 504). Your details are still filled in — please wait a moment and click Login again.`
+                        : `The BuildBid server is temporarily unavailable or restarting (HTTP ${response.status}). Your details are still filled in — please try again in a moment.`;
+                    setAuthInlineStatus(statusEl, msg, "waiting");
+                    showAuthToast("Server Temporarily Unavailable", msg, "warning", 6000);
+                    return;
+                }
+                if (response.status >= 500) {
+                    const serverMessage = data.error || data.message || `The BuildBid server encountered an unexpected error (HTTP ${response.status}). Please try again shortly.`;
+                    setAuthInlineStatus(statusEl, serverMessage, "error");
+                    showAuthToast("Server Error", serverMessage, "error", 6000);
+                    return;
+                }
+                // Non-retryable authentication / validation / role-mismatch error
                 const errorMessage = data.error || data.message || "Invalid email or password.";
+                setAuthInlineStatus(statusEl, errorMessage, "error");
                 showAuthToast("Login Failed", errorMessage, "error", 5000);
                 return;
             }
@@ -1040,6 +1540,8 @@ if (loginForm) {
             };
             localStorage.setItem("currentUser", JSON.stringify(loggedInUser));
 
+            progress.stop();
+            setAuthInlineStatus(statusEl, "", "info");
             showAuthToast("Login Successful", `Welcome back, ${loggedInUser.name}!`, "success");
 
             loginForm.reset();
@@ -1086,11 +1588,21 @@ if (loginForm) {
                 setTimeout(() => { navigateToDashboard(); }, 600);
             }
         } catch (error) {
-            console.error("Login error:", error);
-            showAuthToast("Connection Error", "Unable to connect to the backend server.", "error");
+            progress.stop();
+            console.warn("Login flow error:", error && error.name ? error.name : "UnexpectedError");
+            const detail = describeConnectivityFailure(
+                isDeviceOffline() ? "OFFLINE" : "NETWORK_OR_CORS",
+                0,
+                false
+            );
+            setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+            showAuthToast(detail.title, detail.message, detail.toastType, 6000);
         } finally {
+            progress.stop();
+            authFlowState.loginInFlight = false;
             if (submitBtn) {
                 submitBtn.disabled = false;
+                submitBtn.setAttribute("aria-busy", "false");
                 submitBtn.innerHTML = originalBtnText;
             }
         }
@@ -1106,6 +1618,10 @@ if (signupForm) {
     signupForm.addEventListener("submit", async function(event) {
         event.preventDefault();
 
+        if (authFlowState.signupInFlight) {
+            return;
+        }
+
         const nameInput = signupForm.querySelector('input[name="name"]');
         const usernameInput = signupForm.querySelector('input[name="username"]');
         const emailInput = signupForm.querySelector('input[name="email"]');
@@ -1119,6 +1635,7 @@ if (signupForm) {
 
         const submitBtn = signupForm.querySelector('button[type="submit"]');
         const originalBtnText = submitBtn ? submitBtn.innerHTML : "Create Account";
+        const statusEl = getOrCreateAuthStatusElement(signupForm, "signupConnectionStatus");
 
         if (!nameInput || !emailInput || !passwordInput) {
             showAuthToast("Missing Information", "Please fill all required fields.", "error");
@@ -1147,57 +1664,138 @@ if (signupForm) {
                     : (selectedRole === "MATERIAL_SELLER" ? (sellerSelect ? sellerSelect.value : null) : null)
         };
 
-        if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.innerHTML = `<i class="fa-solid fa-spinner fa-spin"></i> Creating Account...`;
-        }
+        authFlowState.signupInFlight = true;
+        const deadlineTs = Date.now() + AUTH_CONNECTIVITY_CONFIG.OVERALL_DEADLINE_MS;
+        const progress = createProgressiveStatusController({
+            statusEl,
+            submitBtn,
+            initialMessage: "Connecting to BuildBid server...",
+            initialBtnLabel: "Connecting...",
+            wakeupMessage: "Waking up BuildBid server. Please wait...",
+            wakeupBtnLabel: "Waking up server...",
+            extendedMessage: "BuildBid server is taking longer than usual to respond. Your account request is being handled.",
+            extendedBtnLabel: "Still connecting..."
+        });
 
         try {
-            // 1. Send Registration Request to Render Backend
-            const response = await fetch(API_BASE_URL + "/api/auth/register", {
-                method: "POST",
-                headers: { 
-                    "Content-Type": "application/json",
-                    "Accept": "application/json"
-                },
-                body: JSON.stringify(registerData)
-            });
+            // 1. Check backend readiness before submitting registration POST
+            const readiness = await ensureBackendReady(deadlineTs);
+            if (!readiness.ready) {
+                const detail = describeConnectivityFailure(readiness.reason, readiness.lastStatus, true);
+                progress.stop();
+                setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                return;
+            }
+
+            const remainingMs = deadlineTs - Date.now();
+            if (remainingMs <= 1000) {
+                const detail = describeConnectivityFailure("TIMEOUT", 0, true);
+                progress.stop();
+                setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                return;
+            }
+
+            progress.markConnected("Server connected. Creating your account...", "Creating Account...");
+
+            // 2. Send Registration Request to Render Backend (never auto-resubmit POST on ambiguous failure)
+            let response;
+            try {
+                response = await fetchWithTimeout(
+                    API_BASE_URL + "/api/auth/register",
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            "Accept": "application/json"
+                        },
+                        body: JSON.stringify(registerData)
+                    },
+                    Math.min(AUTH_CONNECTIVITY_CONFIG.AUTH_POST_TIMEOUT_MS, remainingMs)
+                );
+            } catch (postError) {
+                console.warn("Signup request error:", postError && postError.name ? postError.name : "NetworkError");
+                if (isDeviceOffline()) {
+                    const detail = describeConnectivityFailure("OFFLINE", 0, true);
+                    progress.stop();
+                    setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                    showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                    return;
+                }
+
+                const recoveryProbe = await probeBackendHealthOnce(AUTH_CONNECTIVITY_CONFIG.POST_RECOVERY_HEALTH_TIMEOUT_MS);
+                progress.stop();
+                if (recoveryProbe.ok) {
+                    const msg = "The BuildBid server is online, but we did not receive confirmation for your signup request. Please try again — if your email is already registered, you can log in directly.";
+                    setAuthInlineStatus(statusEl, msg, "waiting");
+                    showAuthToast("Please Check & Retry", msg, "warning", 6500);
+                } else if (recoveryProbe.status && isRetryableGatewayStatus(recoveryProbe.status)) {
+                    const detail = describeConnectivityFailure("GATEWAY_UNAVAILABLE", recoveryProbe.status, true);
+                    setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                    showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                } else {
+                    const isTimeout = postError && (postError.name === "TimeoutError" || postError.name === "AbortError");
+                    const detail = describeConnectivityFailure(isTimeout ? "TIMEOUT" : "NETWORK_OR_CORS", 0, true);
+                    setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+                    showAuthToast(detail.title, detail.message, detail.toastType, 6000);
+                }
+                return;
+            }
 
             const data = await getResponseData(response);
 
             if (!response.ok) {
+                progress.stop();
+                if (isRetryableGatewayStatus(response.status)) {
+                    const msg = `The BuildBid server is temporarily unavailable or waking up (HTTP ${response.status}). Your details are still filled in — please wait a moment and try again.`;
+                    setAuthInlineStatus(statusEl, msg, "waiting");
+                    showAuthToast("Server Temporarily Unavailable", msg, "warning", 6000);
+                    return;
+                }
+                if (response.status >= 500) {
+                    const serverMessage = data.message || data.error || `The BuildBid server encountered an unexpected error (HTTP ${response.status}). Please try again shortly.`;
+                    setAuthInlineStatus(statusEl, serverMessage, "error");
+                    showAuthToast("Server Error", serverMessage, "error", 6000);
+                    return;
+                }
                 let errorMessage = data.message || data.error || "Account creation failed.";
                 if (data.errors && Array.isArray(data.errors)) {
                     errorMessage = data.errors.map(err => err.defaultMessage || err.message || "Invalid field").join("\n");
                 }
+                setAuthInlineStatus(statusEl, errorMessage, "error");
                 showAuthToast("Signup Failed", errorMessage, "error", 5000);
                 return;
             }
 
-            // 2. Obtain Token (If register endpoint doesn't return one, do auto-login)
+            // 3. Obtain Token (If register endpoint doesn't return one, do bounded auto-login)
             let token = data.token || data.accessToken || "";
 
             if (!token) {
                 try {
-                    const loginRes = await fetch(API_BASE_URL + "/api/auth/login", {
-                        method: "POST",
-                        headers: { 
-                            "Content-Type": "application/json",
-                            "Accept": "application/json"
+                    const loginRes = await fetchWithTimeout(
+                        API_BASE_URL + "/api/auth/login",
+                        {
+                            method: "POST",
+                            headers: {
+                                "Content-Type": "application/json",
+                                "Accept": "application/json"
+                            },
+                            body: JSON.stringify({
+                                email: email,
+                                username: email,
+                                password: password,
+                                role: selectedRole
+                            })
                         },
-                        body: JSON.stringify({ 
-                            email: email, 
-                            username: email,
-                            password: password, 
-                            role: selectedRole 
-                        })
-                    });
+                        Math.min(AUTH_CONNECTIVITY_CONFIG.AUTH_POST_TIMEOUT_MS, Math.max(5000, deadlineTs - Date.now()))
+                    );
                     if (loginRes.ok) {
-                        const loginData = await loginRes.json();
+                        const loginData = await getResponseData(loginRes);
                         token = loginData.token || loginData.accessToken || "";
                     }
                 } catch (autoLoginErr) {
-                    console.warn("Auto-login error:", autoLoginErr);
+                    console.warn("Auto-login error:", autoLoginErr && autoLoginErr.name ? autoLoginErr.name : "NetworkError");
                 }
             }
 
@@ -1223,6 +1821,8 @@ if (signupForm) {
 
             localStorage.setItem("currentUser", JSON.stringify(signedUpCustomer));
 
+            progress.stop();
+            setAuthInlineStatus(statusEl, "", "info");
             showAuthToast("Account Created", `Welcome to BuildBid, ${name}!`, "success", 2500);
 
             signupForm.reset();
@@ -1237,11 +1837,21 @@ if (signupForm) {
                 setTimeout(() => { navigateToDashboard(); }, 700);
             }
         } catch (error) {
-            console.error("Signup error:", error);
-            showAuthToast("Connection Error", "Unable to connect to backend server.", "error", 5000);
+            progress.stop();
+            console.warn("Signup flow error:", error && error.name ? error.name : "UnexpectedError");
+            const detail = describeConnectivityFailure(
+                isDeviceOffline() ? "OFFLINE" : "NETWORK_OR_CORS",
+                0,
+                true
+            );
+            setAuthInlineStatus(statusEl, detail.message, detail.statusTone);
+            showAuthToast(detail.title, detail.message, detail.toastType, 6000);
         } finally {
+            progress.stop();
+            authFlowState.signupInFlight = false;
             if (submitBtn) {
                 submitBtn.disabled = false;
+                submitBtn.setAttribute("aria-busy", "false");
                 submitBtn.innerHTML = originalBtnText;
             }
         }
