@@ -72,61 +72,72 @@
 
 ## About BuildBid
 
-**BuildBid** is a full-stack, multi-role construction planning, cost estimation, contractor bidding, professional hiring, and building material procurement platform designed for the Indian construction ecosystem.
+**BuildBid** is a full-stack construction planning, cost estimation, contractor bidding, professional hiring, and building material procurement platform built for the Indian construction market.
 
-Built with **Java 17**, **Spring Boot 3.4.5**, **Spring Security + JWT**, **MySQL / Hibernate**, and a multi-page **HTML5 / CSS3 / Vanilla JavaScript** frontend with bilingual **English & Hindi** UI elements (`Inter` and `Noto Sans Devanagari`), BuildBid connects four primary stakeholder groups inside a unified digital workspace:
+It uses **Java 17**, **Spring Boot 3.4.5**, **Spring Security**, **MySQL / Hibernate**, and a multi-page **HTML5 / CSS3 / Vanilla JavaScript** frontend with bilingual **English and Hindi** interface elements. Four role-specific portals share a single REST backend:
 
-| Metric | Verified Repository Count |
+| Repository Component | Count |
 | :--- | :---: |
 | Main Java Source Files (`com.marketplace.backend`) | **137** |
 | REST Controllers | **27** |
-| Service & Dispatcher Components | **26** |
+| Services & Dispatchers | **26** |
 | JPA Entities / Repositories | **30 / 30** |
 | Static HTML Pages (`src/main/resources/static/`) | **32** |
-| Java Test Files (`src/test/java/`) | **51** |
+| JUnit 5 Test Classes (`src/test/java/`) | **51** |
 
-> **Important Note on Payments:** BuildBid does **not** currently collect online payments or integrate a payment gateway. Payment terms and status metadata (for example, `paymentTerms` and `paymentStatus = PENDING`) are tracked for direct buyer–seller coordination only.
+> **Payments:** BuildBid does not currently process online payments or integrate a payment gateway. Payment terms are tracked as metadata for direct buyer–seller coordination.
 
 ---
 
 ## Problem Statement, Solution & Objectives
 
-| Dimension | Description |
+Construction projects often split planning, cost checks, bidding, hiring, and material sourcing across disconnected spreadsheets, calls, and vendors. BuildBid consolidates those workflows into one role-based platform backed by structured database records.
+
+| Problem | BuildBid Approach |
 | :--- | :--- |
-| **Problem Statement** | Construction planning in India is heavily fragmented across spreadsheets, unverified quotes, manual calls, and disconnected vendor channels. Homeowners and contractors struggle to obtain location-aware baseline cost estimates, compare itemized bids transparently, discover verified specialists, and track material orders and site deliveries in one place. |
-| **Proposed Solution** | BuildBid unifies four role-specific portals over a shared Spring Boot REST API and relational MySQL database—combining a rate-referenced Cost Estimator, structured Contractor Bidding with assignment audit history, dual-mode Professional Hiring (Direct Hire & Post Requirement), a Material Marketplace with SKU-level Quotation Comparison, a dedicated Delivery state machine, and persistent bilingual Notifications. |
-| **Core Objectives** | 1. Provide transparent, source-attributed construction cost planning for active building categories.<br/>2. Standardize contractor bidding with itemized cost breakdowns and single-winner assignment locking.<br/>3. Enable direct hiring and requirement-based applications for construction professionals.<br/>4. Digitize material sourcing, quotation comparison, stock reservation, and code-verified delivery tracking.<br/>5. Isolate user data across roles through stateless JWT authentication and backend ownership checks. |
+| Fragmented planning and rough guesswork estimates | Server-side cost estimator using location-tiered reference rates for active construction categories |
+| Unstructured contractor quotes | Itemized bid submissions with comparison, assignment locking, and status history |
+| Hard-to-verify specialist discovery | Direct Hire catalog search and Post Requirement application workflows |
+| Disconnected material procurement | Seller catalogs, direct-buy requests, SKU-level quotation comparison, and tracked delivery states |
+
+**Core Objectives**
+
+- Provide transparent, source-attributed baseline cost estimates for active building types.
+- Standardize contractor bidding with itemized cost breakdowns and single-winner project assignment.
+- Support direct hiring and requirement-based applications for construction professionals.
+- Track material requests, quotations, stock reservations, orders, and site deliveries end to end.
+- Isolate role data using stateless JWT authentication and backend ownership checks.
 
 ---
 
 ## Key Features
 
-| Area | Implemented Capabilities |
+| Area | Capabilities |
 | :--- | :--- |
-| **Planning & Cost Estimation** | Server-side estimation engine with 4-tier geographic rate lookup, floor-by-floor progressive escalation, basement area support, room program planning benchmarks, and rate-source provenance (for 3 active project types). |
-| **Project Creation** | Detailed construction requirement builder capturing project type, site location, plot/built-up area, floors, room specs, quality tier, budget range, timeline, and structured requirement flags. |
-| **Contractor Bidding** | Project discovery for `OPEN` projects, itemized bid submission (material, labour, equipment, transport, other charges), bid editing/withdrawal, customer acceptance/rejection/revocation/reassignment, pessimistic project locking, and append-only audit history. |
-| **Professional Hiring** | Dual workflows: **Direct Hire** (geo-matched search via Haversine distance over a bilingual master catalog) and **Post Requirement** (professionals apply to published projects; requesters shortlist, accept, or reject). |
-| **Material Marketplace** | Seller catalog CRUD with delivery radius, transportation charge policy, and stock tracking (`current_stock`, `reserved_stock`, `available_stock`). Supports both **Direct Buy** and **Material Requirement** posting. |
-| **Quotation Comparison** | Material sellers and professionals submit itemized, SKU-level quotations against buyer requests; buyers compare, accept, or reject proposals with atomic conversion to orders. |
-| **Orders & Delivery** | Dedicated `MaterialOrder` and `Delivery` entities with a 9-state server-enforced delivery lifecycle, carrier/vehicle/driver details, immutable `DeliveryStatusHistory`, and verification-code confirmation on `DELIVERED`. |
-| **Account & Verification** | Role-matched authentication, profile management (including `LONGBLOB` photo storage for professionals), saved locations, construction/regional preferences, customer JSON data export, account deactivation, OTP-confirmed deletion, and AES-256-GCM encrypted transactional email OTP outbox (Brevo API v3). |
-| **Notifications** | Persistent, ownership-isolated bilingual (`title`/`titleHi`, `message`/`messageHi`) notification feed with unread counts, mark-as-read, and mark-all-read support. |
+| **Cost Estimation** | 4-tier geographic rate lookup, floor-by-floor escalation, basement area support, room planning benchmarks, and rate-source attribution for 3 active project types. |
+| **Project Requirements** | Structured requirement builder covering project type, location, plot/built-up area, floors, room specs, budget range, timeline, and work-scope flags. |
+| **Contractor Bidding** | Browse `OPEN` projects, submit/edit/withdraw itemized bids, compare quotes, accept/reject/revoke/reassign winners with pessimistic locking and audit history. |
+| **Professional Hiring** | **Direct Hire** (geo-matched search over a bilingual service catalog) and **Post Requirement** (professionals apply; requesters shortlist, accept, or reject). |
+| **Material Marketplace** | Seller catalog management with stock counts, delivery radius, and transport policy, supporting both **Direct Buy** and posted **Material Requirements**. |
+| **Quotation Comparison** | Itemized, SKU-level quotations against material or service requests with side-by-side comparison, acceptance, rejection, and withdrawal. |
+| **Orders & Delivery** | Dedicated `MaterialOrder` and `Delivery` records with a 9-state delivery lifecycle, carrier/vehicle/driver metadata, history log, and delivery verification code. |
+| **Accounts & Verification** | Role-matched login, profile editing, saved locations, customer preferences, JSON data export, account deactivation, OTP-confirmed deletion, and email OTP verification. |
+| **Notifications** | Persistent, user-scoped bilingual notifications with unread counts, mark-as-read, and mark-all-read endpoints. |
 
 ---
 
 ## User Roles & Role-Based Capabilities
 
-BuildBid enforces a **global one-email = one-account** policy across **four primary roles**, defined in `MarketplaceBackendApplication.Role`:
+BuildBid enforces **one email per account** across **four roles** (`MarketplaceBackendApplication.Role`):
 
-| Role | Enum Aliases | Core Implemented Capabilities |
+| Role | Alias | Primary Capabilities |
 | :--- | :--- | :--- |
-| **`CUSTOMER`** | — *(frontend input `homeowner` maps to `CUSTOMER`)* | Create construction projects & requirements; run cost estimates; compare, accept, reject, revoke, or reassign contractor bids; hire professionals (Direct Hire & Post Requirement); request/buy materials & compare quotations; track orders & deliveries; manage profile, preferences, saved locations, JSON data export, and account deactivation/deletion. |
-| **`CONTRACTOR`** | — | Discover `OPEN` construction projects; build, submit, edit, and withdraw itemized bids; view assigned contracts & decline assignments; post internal requirements to hire professionals; buy materials & compare quotations; track orders & deliveries. |
-| **`PROFESSIONAL`** | **`SERVICE_PROVIDER`** *(alias, not an independent role)* | Manage professional profile & binary photo; configure email-change OTP & security settings; list services from the master catalog; receive/respond to Direct Hire requests; browse & apply to Post Requirement projects; track active works; submit quotations; procure materials. |
-| **`MATERIAL_SELLER`** | **`SELLER`** *(alias, not an independent role)* | Manage material catalog listings, stock, delivery radius, and transportation policies; review buyer requests; accept/decline Direct Buy requests; submit SKU-level quotations; manage material orders & update delivery status/tracking details (requires buyer verification code to mark `DELIVERED`); can also hire professionals via Direct Hire. |
+| **`CUSTOMER`** | — *(frontend input `homeowner` maps here)* | Create construction projects, run cost estimates, manage contractor bids, hire professionals, request/buy materials, compare quotations, track orders and deliveries, manage profile, preferences, saved locations, data export, and account lifecycle. |
+| **`CONTRACTOR`** | — | Discover `OPEN` projects, build/submit/edit/withdraw bids, manage accepted contracts, post requirements to hire professionals, procure materials, and track orders and deliveries. |
+| **`PROFESSIONAL`** | **`SERVICE_PROVIDER`** | Manage profile and photo, publish services from the master catalog, handle Direct Hire requests, apply to Post Requirement projects, track active works, submit quotations, and order materials. |
+| **`MATERIAL_SELLER`** | **`SELLER`** | Manage material listings, stock, delivery radius, and transport policies; respond to Direct Buy requests; submit SKU-level quotations; fulfill orders and update deliveries; hire professionals via Direct Hire. |
 
-> **Note:** `SERVICE_PROVIDER` and `SELLER` are role aliases treated equivalently in authentication and authorization checks—they are **not** separate account types. No `ADMIN` enum value currently exists in `MarketplaceBackendApplication.Role` (see [Security Disclosures & Known Limitations](#security-disclosures--known-limitations)).
+`SERVICE_PROVIDER` and `SELLER` are role aliases treated equivalently during authentication and authorization checks—they are not separate account types. No `ADMIN` role exists yet in `MarketplaceBackendApplication.Role`.
 
 ---
 
@@ -139,40 +150,41 @@ sequenceDiagram
     participant U as Browser UI
     participant AC as AuthController
     participant AS as AuthService
-    participant DB as MySQL (users / email_outbox)
-    participant JWT as JwtService (JJWT 0.12.6)
+    participant DB as MySQL
+    participant JWT as JwtService
     participant OB as EmailOutboxDispatcher
-    participant BR as Brevo API v3
+    participant BR as Brevo API
 
     U->>AC: POST /api/auth/register or /login
-    AC->>AS: Validate DTO + Role Mapping
+    AC->>AS: Validate request and role mapping
     alt Registration
-        AS->>DB: Check global email uniqueness & save BCrypt hash
-        AS->>DB: Queue encrypted OTP (AES-256-GCM) in email_outbox
-        OB-->>DB: Poll & claim lease (atomic update)
-        OB->>BR: Dispatch verification email (SMTP fallback if configured)
-        OB->>DB: Mark SENT & clear encrypted_otp payload
+        AS->>DB: Check email uniqueness and save BCrypt hash
+        AS->>DB: Queue verification OTP email task
+        OB-->>DB: Poll queued email task
+        OB->>BR: Send verification email (SMTP fallback)
+        OB->>DB: Mark task SENT
     else Login
-        AS->>DB: Load user, check deleted/enabled & BCrypt match
-        AS->>AS: Validate selected role (with alias matching)
+        AS->>DB: Load account and verify BCrypt password
+        AS->>AS: Validate selected role and alias
     end
-    AS->>JWT: Issue HMAC-SHA JWT (24h expiry)
-    JWT-->>U: AuthResponse (Bearer token + user profile)
-    Note over U,JWT: Subsequent requests include Authorization: Bearer token;<br/>JwtService rejects tokens issued before passwordUpdatedAt.
+    AS->>JWT: Generate JWT token (24h expiry)
+    JWT-->>U: Return AuthResponse with Bearer token
+    Note over U,JWT: Subsequent API calls send Authorization Bearer tokens
+    Note over U,JWT: Tokens issued before a password change are rejected
 ```
 
 ### 2. Construction Requirement & Contractor Bidding Workflow
 
 ```mermaid
 flowchart LR
-    C["Customer<br/>Creates Project (OPEN)"] --> P["projects Table<br/>+ project_requirements"]
-    P --> CD["Contractor Discovers<br/>GET /api/contractor/projects"]
-    CD --> B["Contractor Submits/Edits<br/>Itemized MyBid (PENDING)"]
-    B --> R["Customer Reviews Bids<br/>GET /api/customer/my-bids/..."]
-    R -->|Accept| L["MyBidProjectLock<br/>(Pessimistic Lock)"]
-    L --> A["MyBidAssignment (ACTIVE)<br/>+ Other bids NOT_SELECTED"]
-    R -->|Reject| RJ["MyBid (REJECTED)"]
-    A -->|Revoke / Reassign / Decline| H["MyBidAuditHistory<br/>(Append-Only Audit Log)"]
+    C["Customer creates OPEN project"] --> P["projects and project_requirements"]
+    P --> CD["Contractor browses GET /api/contractor/projects"]
+    CD --> B["Contractor submits itemized MyBid"]
+    B --> R["Customer reviews bids"]
+    R -->|Accept| L["MyBidProjectLock"]
+    L --> A["MyBidAssignment ACTIVE (others NOT_SELECTED)"]
+    R -->|Reject| RJ["MyBid REJECTED"]
+    A -->|Revoke, Reassign, or Decline| H["MyBidAuditHistory"]
     A --> H
     RJ --> H
 ```
@@ -181,38 +193,38 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    REQ["Requester<br/>(Customer / Contractor / Material Seller*)"]
-    REQ -->|Mode 1: Direct Hire| S["Public Search<br/>GET /api/public/direct-hire/search<br/>(GeoLocationService Haversine)"]
-    S --> CSR["ClientServiceRequest<br/>POST /api/professional/requests"]
-    CSR --> PRO1["Professional Accepts / Declines<br/>PATCH /api/professional/requests/{id}/status"]
+    REQ["Requester (Customer, Contractor, or Material Seller)"]
+    REQ -->|Direct Hire| S["Search GET /api/public/direct-hire/search"]
+    S --> CSR["ClientServiceRequest"]
+    CSR --> PRO1["Professional accepts or declines"]
 
-    REQ -->|Mode 2: Post Requirement| PRJ["Publish Project Requirement<br/>(Customer / Contractor)"]
-    PRJ --> APP["Professional Applies<br/>POST /api/professional/requirements/{projectId}/apply<br/>(Status: APPLIED)"]
-    APP --> REV["Requester Reviews Applications<br/>PATCH /api/requester/applications/{applicationId}/status<br/>(SHORTLISTED / ACCEPTED / REJECTED)"]
+    REQ -->|Post Requirement| PRJ["Publish project requirement"]
+    PRJ --> APP["Professional applies (APPLIED)"]
+    APP --> REV["Requester updates status (SHORTLISTED / ACCEPTED / REJECTED)"]
 
-    PRO1 -->|Accepted| HP["Unified Hired Professionals View<br/>GET /api/hired-professionals<br/>(Isolated to Requester)"]
+    PRO1 -->|Accepted| HP["GET /api/hired-professionals (isolated to requester)"]
     REV -->|Accepted| HP
 ```
 
-<sub>*Material Sellers are authorized for Direct Hire requests via `ClientServiceRequestController`.</sub>
+*Note: Material Sellers can submit Direct Hire requests via `ClientServiceRequestController`; Post Requirement projects are created by Customers and Contractors.*
 
 ### 4. Material Marketplace & Quotation Workflow
 
 ```mermaid
 flowchart LR
-    S["Material Seller<br/>Lists Materials + Transport Policy"] --> CAT["materials Table<br/>(current / reserved / available stock)"]
-    CAT -->|Path A: Direct Buy| DBY["POST /api/direct-buy/create-request"]
-    CAT -->|Path B: Post Requirement| MREQ["POST /api/material-requests"]
-    DBY --> ACT["Seller Accept / Decline<br/>(SellerMaterialRequestAction)"]
-    MREQ --> QT["Seller Submits SKU Quotation<br/>POST /api/quotations"]
-    QT --> CMP["Buyer Compares & Accepts/Rejects<br/>PUT/POST /api/quotations/{id}/accept"]
-    ACT -->|Accepted| ORD["Atomic MaterialOrder Creation<br/>+ Stock Reservation"]
+    S["Material Seller lists material and transport policy"] --> CAT["materials catalog and stock counts"]
+    CAT -->|Direct Buy| DBY["POST /api/direct-buy/create-request"]
+    CAT -->|Requirement Post| MREQ["POST /api/material-requests"]
+    DBY --> ACT["SellerMaterialRequestAction (Accept / Decline)"]
+    MREQ --> QT["Seller submits SKU Quotation"]
+    QT --> CMP["Buyer compares and accepts quotation"]
+    ACT -->|Accepted| ORD["Create MaterialOrder and reserve stock"]
     CMP -->|Accepted| ORD
 ```
 
 ### 5. Material Order & Dedicated Delivery Lifecycle
 
-State transitions enforced server-side by `DeliveryStatus.isValidTransition(current, target)` (idempotent self-transitions are also permitted):
+Transitions enforced server-side by `DeliveryStatus.isValidTransition(current, target)` (self-transitions are idempotent):
 
 ```mermaid
 stateDiagram-v2
@@ -244,7 +256,7 @@ stateDiagram-v2
 
 ```mermaid
 flowchart LR
-    subgraph Producers["Verified Event Producers (7 Modules)"]
+    subgraph Producers["Event Producers"]
         P1["ClientServiceRequestService"]
         P2["ProjectApplicationService"]
         P3["MaterialRequestController"]
@@ -254,16 +266,16 @@ flowchart LR
         P7["DeliveryService"]
     end
 
-    Producers --> NS["NotificationService<br/>createNotification()"]
-    NS --> DB[("notifications Table<br/>(title/titleHi, message/messageHi,<br/>type, referenceId, isRead)")]
-    DB --> API["NotificationController<br/>GET /api/notifications<br/>PUT /{id}/read<br/>PUT /mark-all-read"]
+    Producers --> NS["NotificationService.createNotification()"]
+    NS --> DB[("notifications table (EN/HI)")]
+    DB --> API["NotificationController (/api/notifications)"]
 ```
 
 ---
 
 ## Technology Stack
 
-Only dependencies and technologies verified in committed repository files are listed below.
+Core technologies used in BuildBid:
 
 | Layer | Technology | Verified Version | Usage in BuildBid |
 | :--- | :--- | :---: | :--- |
@@ -292,32 +304,32 @@ BuildBid uses a **monolithic Spring Boot architecture** that exposes REST APIs a
 ```mermaid
 flowchart LR
     subgraph Client["Client Layer (Browser)"]
-        UI["32 Role-Based HTML Pages<br/>CSS3 + Vanilla JS<br/>Tailwind CDN / Font Awesome / Google Fonts"]
-        TOK["Browser Storage<br/>localStorage / sessionStorage<br/>(Bearer JWT)"]
+        UI["32 Role-Based HTML Pages (HTML5 / CSS3 / JS)"]
+        TOK["localStorage / sessionStorage (Bearer JWT)"]
     end
 
     subgraph Security["Spring Security Filter Chain"]
-        CORS["CORS Configuration<br/>(*.onrender.com, *.github.io, localhost)"]
-        FILT["JwtAuthenticationFilter<br/>(OncePerRequestFilter)"]
-        UDS["CustomUserDetailsService<br/>+ passwordUpdatedAt check"]
+        CORS["CORS Policy (*.onrender.com, *.github.io, localhost)"]
+        FILT["JwtAuthenticationFilter"]
+        UDS["CustomUserDetailsService"]
     end
 
-    subgraph App["Spring Boot 3.4.5 Monolith (com.marketplace.backend)"]
+    subgraph App["Spring Boot 3.4.5 Monolith"]
         CTRL["27 REST Controllers"]
-        SVC["26 Services & Domain Engines<br/>(CostEstimator, MyBid, Order, Delivery,<br/>Outbox, GeoLocation, Verification)"]
+        SVC["26 Services and Domain Engines"]
         REPO["30 Spring Data JPA Repositories"]
     end
 
     subgraph DataExt["Persistence & External Services"]
-        DB[("MySQL (Production)<br/>H2 MySQL-mode (Tests)<br/>30 JPA Entities")]
-        BREVO["Brevo Email API v3<br/>(SMTP Fallback)"]
-        SMS["SmsService<br/>(Stubbed Provider Hooks Only)"]
+        DB[("MySQL / H2 (30 Entities)")]
+        BREVO["Brevo Email API v3 (SMTP fallback)"]
+        SMS["SmsService (stub)"]
     end
 
     UI --> TOK
     UI -->|"HTTPS REST + Bearer JWT"| CORS --> FILT --> UDS --> CTRL
     CTRL --> SVC --> REPO --> DB
-    SVC -->|"Async Outbox (AES-256-GCM)"| BREVO
+    SVC -->|"Async Outbox"| BREVO
     SVC -.->|"Log-only stub"| SMS
 ```
 
@@ -351,7 +363,7 @@ BuildBid/
         └── resources/application.properties # H2 in-memory MySQL-mode test configuration
 ```
 
-> **Static Asset Mirroring Note:** `109` frontend/media files at the repository root are byte-for-byte identical copies of files inside `src/main/resources/static/` (4 files—`dashborad.html`, `script.js`, `style.css`, `styles.css`—exist only in `static/`). Docker builds package only `src/` and serve `classpath:/static/` directly.
+> **Static Assets Note:** Most HTML/CSS/JS and media files inside `src/main/resources/static/` are also mirrored at the repository root. Docker builds package `src/` only and serve files from `classpath:/static/`.
 
 ---
 
@@ -514,7 +526,7 @@ All **27** REST controllers are grouped below. Expand any section to inspect exa
 | `GET` | `/api/public/master-catalog`, `/categories`, `/services` | Bilingual master service catalog | Public |
 | `GET` | `/api/public/direct-hire/search` | Search geo-matched professionals | Public |
 | `PATCH` | `/api/admin/services/{id}/verify` | Admin credential verification *(foundation; no `ADMIN` role exists)* | `ADMIN` *(unreachable)* |
-| `GET` / `GET` | `/api/professional/requests`, `/api/professional/requests/count` | List direct-hire requests & counts | `PROFESSIONAL` / `SERVICE_PROVIDER` |
+| `GET` | `/api/professional/requests`, `/api/professional/requests/count` | List direct-hire requests & counts | `PROFESSIONAL` / `SERVICE_PROVIDER` |
 | `POST` | `/api/professional/requests` | Submit direct-hire request | `CUSTOMER` / `CONTRACTOR` / `MATERIAL_SELLER` |
 | `PATCH` | `/api/professional/requests/{id}/status` | Accept or decline request | `PROFESSIONAL` (Owner) |
 | `POST` | `/api/professional/requests/demo-seed` | Seed demo requests *(dev/test helper)* | `PROFESSIONAL` / `SERVICE_PROVIDER` |
@@ -656,7 +668,7 @@ Implemented via `MyBidController`, `MyBidService`, `MyBid`, `MyBidAssignment`, `
 
 ### Material Orders & Delivery Management
 
-- **Material Orders (`MaterialOrder`):** Linked to `MaterialRequest` and optionally `Quotation` (`quotation_id` nullable for Direct Buy). Tracks amounts (`materialAmount`, `transportationAmount`, `taxGst`, `totalAmount`, `INR`), status timestamps, and `paymentStatus` / `paymentTerms` metadata (no online payment processing).
+- **Material Orders (`MaterialOrder`):** Linked to `MaterialRequest` and optionally `Quotation` (`quotation_id` nullable for Direct Buy). Tracks amounts (`materialAmount`, `transportationAmount`, `taxGst`, `totalAmount`, `INR`), status timestamps, and payment terms.
 - **Dedicated Delivery Domain (`Delivery`, `DeliveryStatus`, `DeliveryStatusHistory`, `DeliveryController`, `DeliveryService`):** Linked 1:1 with `MaterialOrder`. Stores unique `trackingNumber`, carrier/vehicle/driver metadata, `estimatedDeliveryDate`, `actualDeliveryDate`, bilingual `DeliveryStatus` labels (`PROCESSING`, `READY_TO_DISPATCH`, `DISPATCHED`, `IN_TRANSIT`, `OUT_FOR_DELIVERY`, `DELIVERED`, `DELAYED`, `DELIVERY_FAILED`, `RETURNED`), and append-only audit history.
 - **Dashboard Reflection:** Seller fulfillment views (`/api/deliveries/seller`, `/api/material-orders/seller`) and buyer tracking views (`/api/deliveries/buyer`, `/api/material-orders/buyer`) share the same canonical order and delivery records.
 
@@ -668,17 +680,11 @@ Implemented in `Notification`, `NotificationRepository`, `NotificationService`, 
 
 ## Screenshots & Application Preview
 
-Currently included brand and hero visuals:
-- `logo.png` — Official BuildBid brand mark (displayed in the header).
-- `hero-building.jpg` — BuildBid architectural hero banner (displayed above).
+Current branding assets in the repository:
+- `logo.png` — Official BuildBid brand mark (shown in the header).
+- `hero-building.jpg` — Architectural hero banner (shown above).
 
-> **Role Dashboard Gallery (Pending Clean Captures):** Clean, unblocked screenshots of the core dashboards are not yet included in this repository (existing untracked screenshot captures in the local workspace are obscured by confirmation modals and intentionally excluded). Planned future captures:
-> 1. Landing Page & Role Portal Entry
-> 2. Customer Dashboard & Cost Estimator Breakdown
-> 3. Contractor Project Discovery & Bid Builder
-> 4. Professional Dashboard (Direct Hire & Post Requirement)
-> 5. Material Seller Dashboard & Quotation Builder
-> 6. Order & Delivery Tracking Timeline
+Dashboard screenshots (landing page, customer dashboard and cost estimator, contractor bid builder, professional hiring, seller catalog, and delivery tracking) are planned for a future documentation update.
 
 ---
 
@@ -798,16 +804,16 @@ BuildBid includes **51 JUnit 5 / Spring Boot test files** under `src/test/java/c
 mvn test
 ```
 
-**Recorded Test Suite Snapshot (Historical — Not a Fresh Pass):**
+**Stored Test Suite Summary**
 
 | Metric | Value | Notes |
 | :--- | :---: | :--- |
-| Current Test Classes (`src/test/java/`) | **51** | Covers Cost Estimator, MyBid, Direct Buy, Direct Hire, Post Requirement, Material Orders, Inventory Reservation, Quotations, Delivery Phase 2, Notifications, Security & Session, Profile Photo, Account Deletion, Data Download, Verification & Outbox |
-| Stored Surefire XML Reports (`target/surefire-reports/`) | **55** | Includes 4 older XML reports alongside current test files (dated `2026-10-14` to `2026-12-29`) |
-| Aggregate Historical Tests | **944** | **1 failure** (`CostEstimatorUpgradeTest.testAggregateFloorAreaExceedsTotalBuildUp`, dated `2026-10-18`), 0 errors, 0 skipped |
-| Code Coverage | **Not Configured** | No coverage plugin (e.g., JaCoCo) is present in `pom.xml` |
+| Test Classes (`src/test/java/`) | **51** | Cost Estimator, MyBid, Direct Buy, Direct Hire, Post Requirement, Material Orders, Inventory Reservation, Quotations, Delivery, Notifications, Security & Session, Profile Photo, Account Deletion, Data Download, Verification & Outbox |
+| Surefire XML Reports (`target/surefire-reports/`) | **55** | Includes 4 older XML reports alongside current test classes (`2026-10-14` to `2026-12-29`) |
+| Aggregate Recorded Tests | **944** | **1 failure** (`CostEstimatorUpgradeTest.testAggregateFloorAreaExceedsTotalBuildUp`, `2026-10-18`), 0 errors, 0 skipped |
+| Code Coverage | **Not Configured** | No coverage plugin (e.g., JaCoCo) in `pom.xml` |
 
-> These figures come from existing historical Surefire reports—no fresh full test run was executed during documentation preparation, so they should **not** be read as a current clean test pass.
+*Note: These counts come from existing reports stored in `target/surefire-reports/` rather than a fresh run of `mvn test`.*
 
 ---
 
@@ -863,12 +869,12 @@ No `LICENSE` file is currently present in this repository. All rights remain res
 - **Issues, Bug Reports & Feature Requests:** [GitHub Issues](https://github.com/Om-kumar-pandey/BuildBid/issues)
 
 ### Technical & Domain References
-- [Spring Boot 3.4 Documentation](https://spring.io/projects/spring-boot)
+- [Spring Boot 3.4 Documentation](https://spring.io/projects/spring-boot/)
 - [Spring Security Reference](https://docs.spring.io/spring-security/reference/)
 - [JJWT (`io.jsonwebtoken`)](https://github.com/jwtk/jjwt)
-- [Brevo Transactional Email API v3](https://developers.brevo.com/docs)
+- [Brevo Transactional Email API v3](https://developers.brevo.com/reference/send-transac-email)
 - [CPWD Official Portal](https://cpwd.gov.in) *(DSR/DAR/PAR rate references)*
 - [UP PWD Official Portal](https://uppwd.gov.in) *(UP PWD Schedule of Rates reference)*
-- [Construction Industry Development Council (CIDC)](http://www.cidc.in) *(cost index reference)*
+- [Construction Industry Development Council (CIDC)](https://www.cidc.in/) *(cost index reference)*
 - [Joint Plant Committee — Ministry of Steel](https://jpcindiansteel.gov.in) *(steel benchmark reference)*
 - [Devicon](https://devicon.dev/) & [Shields.io](https://shields.io/) *(stack icons and badges)*
