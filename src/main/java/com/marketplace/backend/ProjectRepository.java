@@ -19,8 +19,24 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
     // Contractor discovery: fetch only OPEN projects ordered newest first
     List<Project> findByStatusOrderByCreatedAtDesc(String status);
 
-    // Direct lookup by business project ID
-    Optional<Project> findByProjectId(String projectId);
+    // Direct lookup by business project ID (e.g. "PRJ-42" or "42") backed by the INT/BIGINT PK `project_id`.
+    default Optional<Project> findByProjectId(String projectId) {
+        if (projectId == null || projectId.isBlank()) {
+            return Optional.empty();
+        }
+        String normalized = projectId.trim();
+        if (normalized.regionMatches(true, 0, "PRJ-", 0, 4)) {
+            normalized = normalized.substring(4).trim();
+        }
+        if (!normalized.matches("^\\d+$")) {
+            return Optional.empty();
+        }
+        try {
+            return findById(Long.parseLong(normalized));
+        } catch (NumberFormatException ignored) {
+            return Optional.empty();
+        }
+    }
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT p FROM Project p WHERE p.id = :id")

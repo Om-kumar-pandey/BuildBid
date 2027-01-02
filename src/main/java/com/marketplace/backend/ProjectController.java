@@ -95,14 +95,11 @@ public class ProjectController {
             Project project = new Project();
             project.setCustomer(user);
 
-            // Map unique Project ID (preserve "PRJ-..." generated on frontend or generate one)
-            if (payload.get("projectId") != null && !payload.get("projectId").toString().isBlank()) {
-                project.setProjectId(payload.get("projectId").toString());
-            } else {
-                project.setProjectId("PRJ-" + System.currentTimeMillis());
-            }
+            // Note: production MySQL `projects.project_id` is INT AUTO_INCREMENT PRIMARY KEY.
+            // Do not assign a string ("PRJ-...") to the PK; `getProjectId()` returns "PRJ-" + id after save.
+            // Any client-supplied `projectId` remains preserved inside `completeDataJson`.
 
-            // Map Title & Project Title (mandatory at backend level; satisfies Cloud MySQL project_title NOT NULL)
+            // Map Title, Project Title & legacy Project Name (satisfies MySQL project_title & project_name NOT NULL)
             String title = null;
             if (payload.get("projectTitle") != null && !payload.get("projectTitle").toString().isBlank()) {
                 title = payload.get("projectTitle").toString().trim();
@@ -116,6 +113,7 @@ public class ProjectController {
                 return ResponseEntity.badRequest().body(Map.of("error", "Project title must not exceed 255 characters."));
             }
             project.setProjectTitle(title);
+            project.setProjectName(title.length() > 150 ? title.substring(0, 150) : title);
             project.setTitle(title);
 
             // Map Type & Project Type (mandatory at backend level; satisfies Cloud MySQL project_type NOT NULL)

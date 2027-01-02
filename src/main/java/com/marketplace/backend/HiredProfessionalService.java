@@ -56,7 +56,7 @@ public class HiredProfessionalService {
     public record ApplicationProjection(
             Long id,
             String applicationId,
-            String projectId,
+            Long projectDbId,
             String projectTitle,
             String title,
             String projectLocation,
@@ -202,7 +202,7 @@ public class HiredProfessionalService {
         String fallbackAppId = row.applicationId() != null ? row.applicationId() : ("APP-" + row.id());
         dto.setHiringId(fallbackAppId);
 
-        String projId = row.projectId() != null ? row.projectId() : null;
+        String projId = row.projectDbId() != null ? ("PRJ-" + row.projectDbId()) : null;
         dto.setRequestId(projId != null ? projId : fallbackAppId);
 
         if (row.professionalUserId() != null) {

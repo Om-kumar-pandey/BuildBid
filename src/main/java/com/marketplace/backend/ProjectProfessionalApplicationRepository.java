@@ -56,7 +56,7 @@ public interface ProjectProfessionalApplicationRepository extends JpaRepository<
             SELECT new com.marketplace.backend.HiredProfessionalService$ApplicationProjection(
                 a.id,
                 a.applicationId,
-                p.projectId,
+                p.id,
                 p.projectTitle,
                 p.title,
                 p.location,

@@ -11,10 +11,16 @@ public class Project {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @Column(name = "project_id", columnDefinition = "INT")
     private Long id;
 
-    @Column(name = "project_id")
-    private String projectId; // Unique Project ID (e.g. PRJ-...)
+    // Derived business identifier ("PRJ-<project_id>"); kept transient because
+    // production MySQL `projects.project_id` is the INT AUTO_INCREMENT PRIMARY KEY.
+    @Transient
+    private String projectId;
+
+    @Column(name = "project_name", nullable = false, length = 150)
+    private String projectName;
 
     @Column(name = "project_title", nullable = false)
     private String projectTitle;
@@ -139,6 +145,27 @@ public class Project {
     @PrePersist
     public void onCreate() {
         this.createdAt = LocalDateTime.now();
+        syncProjectNameFallback();
+    }
+
+    @PreUpdate
+    public void onUpdate() {
+        syncProjectNameFallback();
+    }
+
+    private void syncProjectNameFallback() {
+        if (this.projectName == null || this.projectName.isBlank()) {
+            String source = (this.projectTitle != null && !this.projectTitle.isBlank())
+                    ? this.projectTitle
+                    : ((this.title != null && !this.title.isBlank()) ? this.title : "BuildBid Project");
+            String trimmed = source.trim();
+            this.projectName = trimmed.length() > 150 ? trimmed.substring(0, 150) : trimmed;
+        } else if (this.projectName.length() > 150) {
+            this.projectName = this.projectName.trim();
+            if (this.projectName.length() > 150) {
+                this.projectName = this.projectName.substring(0, 150);
+            }
+        }
     }
 
     public Project() {}
@@ -147,11 +174,31 @@ public class Project {
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
-    public String getProjectId() { return projectId; }
+    public String getProjectId() {
+        if (this.id != null) {
+            return "PRJ-" + this.id;
+        }
+        return this.projectId;
+    }
     public void setProjectId(String projectId) { this.projectId = projectId; }
 
+    public String getProjectName() { return projectName; }
+    public void setProjectName(String projectName) {
+        if (projectName == null) {
+            this.projectName = null;
+            return;
+        }
+        String trimmed = projectName.trim();
+        this.projectName = trimmed.length() > 150 ? trimmed.substring(0, 150) : trimmed;
+    }
+
     public String getProjectTitle() { return projectTitle; }
-    public void setProjectTitle(String projectTitle) { this.projectTitle = projectTitle; }
+    public void setProjectTitle(String projectTitle) {
+        this.projectTitle = projectTitle;
+        if (projectTitle != null && !projectTitle.isBlank()) {
+            setProjectName(projectTitle);
+        }
+    }
 
     public String getProjectType() { return projectType; }
     public void setProjectType(String projectType) { this.projectType = projectType; }
