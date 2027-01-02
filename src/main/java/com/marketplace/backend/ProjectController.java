@@ -1,11 +1,12 @@
 package com.marketplace.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -22,6 +23,9 @@ import java.util.function.Consumer;
 @RestController
 @RequestMapping("/api")
 public class ProjectController {
+
+    private static final Logger log = LoggerFactory.getLogger(ProjectController.class);
+    private static final int DEFAULT_VARCHAR_MAX_LENGTH = 255;
 
     private final ProjectRepository projectRepository;
     private final MarketplaceBackendApplication.UserRepository userRepository;
@@ -69,7 +73,6 @@ public class ProjectController {
         this.myBidAssignmentRepository = myBidAssignmentRepository;
     }
 
-    @Transactional
     @PostMapping({"/customer/projects/create", "/projects/create", "/customer/hiring/create", "/hiring/create"})
     public ResponseEntity<?> createProject(@RequestBody Map<String, Object> payload, Authentication authentication) {
         if (authentication == null) {
@@ -109,6 +112,9 @@ public class ProjectController {
             if (title == null || title.isBlank()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Please enter project title."));
             }
+            if (title.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Project title must not exceed 255 characters."));
+            }
             project.setProjectTitle(title);
             project.setTitle(title);
 
@@ -124,11 +130,18 @@ public class ProjectController {
             if (type == null || type.isBlank()) {
                 return ResponseEntity.badRequest().body(Map.of("error", "Please select project type."));
             }
+            if (type.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                return ResponseEntity.badRequest().body(Map.of("error", "Project type must not exceed 255 characters."));
+            }
             project.setProjectType(type);
             project.setType(type);
 
             if (payload.get("qualityTier") != null) {
-                project.setQualityTier(payload.get("qualityTier").toString());
+                String qualityTier = payload.get("qualityTier").toString().trim();
+                if (qualityTier.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Quality tier must not exceed 255 characters."));
+                }
+                project.setQualityTier(qualityTier);
             }
 
             // Map Areas
@@ -171,11 +184,19 @@ public class ProjectController {
             }
 
             if (payload.get("paymentPreference") != null) {
-                project.setPaymentPreference(payload.get("paymentPreference").toString());
+                String payPref = payload.get("paymentPreference").toString().trim();
+                if (payPref.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Payment preference must not exceed 255 characters."));
+                }
+                project.setPaymentPreference(payPref);
             }
 
             if (payload.get("privacyPreference") != null) {
-                project.setPrivacyPreference(payload.get("privacyPreference").toString());
+                String privPref = payload.get("privacyPreference").toString().trim();
+                if (privPref.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Privacy preference must not exceed 255 characters."));
+                }
+                project.setPrivacyPreference(privPref);
             }
 
             // Map location details
@@ -198,10 +219,38 @@ public class ProjectController {
                 if (payload.get("address") != null) locAddress = payload.get("address").toString();
             }
 
-            if (locCity != null) project.setCity(locCity);
-            if (locState != null) project.setState(locState);
-            if (locPincode != null) project.setPincode(locPincode);
-            if (locAddress != null) project.setAddress(locAddress);
+            if (locCity != null) {
+                String cityTrim = locCity.trim();
+                if (cityTrim.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "City must not exceed 255 characters."));
+                }
+                project.setCity(cityTrim);
+                locCity = cityTrim;
+            }
+            if (locState != null) {
+                String stateTrim = locState.trim();
+                if (stateTrim.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "State must not exceed 255 characters."));
+                }
+                project.setState(stateTrim);
+                locState = stateTrim;
+            }
+            if (locPincode != null) {
+                String pinTrim = locPincode.trim();
+                if (pinTrim.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "PIN code must not exceed 255 characters."));
+                }
+                project.setPincode(pinTrim);
+                locPincode = pinTrim;
+            }
+            if (locAddress != null) {
+                String addrTrim = locAddress.trim();
+                if (addrTrim.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Site address must not exceed 255 characters."));
+                }
+                project.setAddress(addrTrim);
+                locAddress = addrTrim;
+            }
 
             if (locationObj instanceof Map) {
                 StringBuilder sb = new StringBuilder();
@@ -374,7 +423,11 @@ public class ProjectController {
                 project.setTimeline(timelineObj.toString());
             }
             if (payload.get("targetStartDate") != null) {
-                project.setTargetStartDate(payload.get("targetStartDate").toString());
+                String startDate = payload.get("targetStartDate").toString().trim();
+                if (startDate.length() > DEFAULT_VARCHAR_MAX_LENGTH) {
+                    return ResponseEntity.badRequest().body(Map.of("error", "Target start date must not exceed 255 characters."));
+                }
+                project.setTargetStartDate(startDate);
             }
 
             // Map dynamic category-specific fields into designated database columns
@@ -409,15 +462,17 @@ public class ProjectController {
                 project.setStatus("OPEN");
             }
 
-            // Persist entity to Cloud MySQL
+            // Persist entity immediately in its own transaction before best-effort notifications
             Project savedProject = projectRepository.save(project);
 
             // POST REQUIREMENT MATCH NOTIFICATIONS (STEP 11A/11K)
+            // Runs outside the project persistence transaction so notification issues never roll back a saved project.
             if (projectApplicationService != null) {
                 try {
                     projectApplicationService.notifyMatchingProfessionals(savedProject);
                 } catch (Exception e) {
-                    System.err.println("Failed to dispatch match notifications: " + e.getMessage());
+                    log.warn("Failed to dispatch match notifications for projectId={} (userId={}): {} - {}",
+                            savedProject.getProjectId(), user.getId(), e.getClass().getSimpleName(), e.getMessage());
                 }
             }
 
@@ -426,12 +481,17 @@ public class ProjectController {
             response.put("projectId", savedProject.getProjectId() != null ? savedProject.getProjectId() : "PRJ-" + savedProject.getId());
             response.put("id", savedProject.getId());
             response.put("estimatedCost", savedProject.getEstimatedCost());
+            response.put("status", savedProject.getStatus() != null ? savedProject.getStatus() : "OPEN");
 
             return ResponseEntity.ok(response);
         } catch (Exception e) {
+            Throwable root = e;
+            while (root.getCause() != null && root.getCause() != root) {
+                root = root.getCause();
+            }
             // Detailed exception logged on backend only (never leak credentials, SQL, or stack trace to client)
-            System.err.println("Database error while saving project: " + e.getMessage());
-            e.printStackTrace();
+            log.error("Database error while saving project for userId={}: type={}, rootType={}, message={}",
+                    user.getId(), e.getClass().getName(), root.getClass().getName(), root.getMessage(), e);
             return ResponseEntity.status(500).body(Map.of("error", "Failed to save project to database. Please check your inputs and try again."));
         }
     }
@@ -725,7 +785,8 @@ public class ProjectController {
             if (item instanceof Map) {
                 Map<?, ?> map = (Map<?, ?>) item;
                 FloorRequirementDto dto = new FloorRequirementDto();
-                dto.setFloorNumber(map.get("floorNumber") != null ? ((Number) map.get("floorNumber")).intValue() : i);
+                Double floorNumVal = parseDoubleSafe(map.get("floorNumber"));
+                dto.setFloorNumber(floorNumVal != null ? floorNumVal.intValue() : i);
                 dto.setFloorName(map.get("floorName") != null ? map.get("floorName").toString() : ("Floor " + i));
                 Double area = parseDoubleSafe(map.get("declaredAreaSqFt"));
                 if (area == null) area = parseDoubleSafe(map.get("approxArea"));
@@ -737,7 +798,10 @@ public class ProjectController {
                     dto.setCopyMode(map.get("copyMode").toString());
                 }
                 if (map.get("sourceFloor") != null) {
-                    dto.setSourceFloor(((Number) map.get("sourceFloor")).intValue());
+                    Double sourceFloorVal = parseDoubleSafe(map.get("sourceFloor"));
+                    if (sourceFloorVal != null) {
+                        dto.setSourceFloor(sourceFloorVal.intValue());
+                    }
                 }
                 if (map.get("rooms") instanceof Map) {
                     Map<?, ?> rMap = (Map<?, ?>) map.get("rooms");

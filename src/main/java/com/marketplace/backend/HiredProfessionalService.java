@@ -1,5 +1,7 @@
 package com.marketplace.backend;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,6 +24,8 @@ import java.util.List;
  */
 @Service
 public class HiredProfessionalService {
+
+    private static final Logger log = LoggerFactory.getLogger(HiredProfessionalService.class);
 
     /**
      * Targeted read-only projection for accepted Direct Hire records.
@@ -103,8 +107,14 @@ public class HiredProfessionalService {
         List<HiredProfessionalDto> dtoList = new ArrayList<>();
 
         // 1. Source A: Direct Hire accepted requests (targeted projection, LEFT JOIN professional)
-        List<DirectHireProjection> acceptedRequests =
-                requestRepository.findAcceptedHiredDirectHireProjections(clientUser.getId(), "Accepted");
+        List<DirectHireProjection> acceptedRequests;
+        try {
+            acceptedRequests = requestRepository.findAcceptedHiredDirectHireProjections(clientUser.getId(), "Accepted");
+        } catch (Exception e) {
+            log.error("HiredProfessionalService Source A (DIRECT_HIRE) query failed for userId={}: {} - {}",
+                    clientUser.getId(), e.getClass().getName(), e.getMessage(), e);
+            throw e;
+        }
 
         if (acceptedRequests != null && !acceptedRequests.isEmpty()) {
             for (DirectHireProjection row : acceptedRequests) {
@@ -116,11 +126,17 @@ public class HiredProfessionalService {
 
         // 2. Source B: Post Requirement accepted applications (targeted projection, LEFT JOIN professional)
         if (applicationRepository != null) {
-            List<ApplicationProjection> acceptedApps =
-                    applicationRepository.findAcceptedHiredApplicationProjections(
-                            clientUser.getId(),
-                            ProjectProfessionalApplication.Status.ACCEPTED
-                    );
+            List<ApplicationProjection> acceptedApps;
+            try {
+                acceptedApps = applicationRepository.findAcceptedHiredApplicationProjections(
+                        clientUser.getId(),
+                        ProjectProfessionalApplication.Status.ACCEPTED
+                );
+            } catch (Exception e) {
+                log.error("HiredProfessionalService Source B (POST_REQUIREMENT) query failed for userId={}: {} - {}",
+                        clientUser.getId(), e.getClass().getName(), e.getMessage(), e);
+                throw e;
+            }
 
             if (acceptedApps != null && !acceptedApps.isEmpty()) {
                 for (ApplicationProjection row : acceptedApps) {

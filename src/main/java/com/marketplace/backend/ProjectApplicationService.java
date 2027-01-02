@@ -1,8 +1,10 @@
 package com.marketplace.backend;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.hibernate.Hibernate;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -229,7 +231,9 @@ public class ProjectApplicationService {
         }
 
         // 2. Secondary fallback: project_requirements map (legacy)
-        if (tradeMap.isEmpty() && project.getRequirements() != null && !project.getRequirements().isEmpty()) {
+        if (tradeMap.isEmpty() && project.getRequirements() != null
+                && Hibernate.isInitialized(project.getRequirements())
+                && !project.getRequirements().isEmpty()) {
             for (Map.Entry<String, Boolean> entry : project.getRequirements().entrySet()) {
                 if (Boolean.TRUE.equals(entry.getValue()) && entry.getKey() != null && !entry.getKey().isBlank()) {
                     String normKey = normalizeTrade(entry.getKey());
@@ -320,7 +324,7 @@ public class ProjectApplicationService {
      * Scans candidate professionals, evaluates trade eligibility, and dispatches
      * exactly ONE POST_REQUIREMENT_MATCH notification per eligible professional.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public List<Notification> notifyMatchingProfessionals(Project project) {
         if (project == null || notificationService == null) {
             return Collections.emptyList();

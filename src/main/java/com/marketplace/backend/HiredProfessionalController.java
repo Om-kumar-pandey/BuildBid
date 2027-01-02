@@ -1,5 +1,7 @@
 package com.marketplace.backend;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -21,6 +23,8 @@ import java.util.Set;
 @RestController
 @RequestMapping("/api/hired-professionals")
 public class HiredProfessionalController {
+
+    private static final Logger log = LoggerFactory.getLogger(HiredProfessionalController.class);
 
     private final HiredProfessionalService hiredProfessionalService;
     private final MarketplaceBackendApplication.UserRepository userRepository;
@@ -59,8 +63,19 @@ public class HiredProfessionalController {
                     .body(Map.of("error", "Access denied. Only Customers, Contractors, and Material Sellers can view hired professionals."));
         }
 
-        List<HiredProfessionalDto> list = hiredProfessionalService.getHiredProfessionalsForUser(user);
-        return ResponseEntity.ok(list);
+        try {
+            List<HiredProfessionalDto> list = hiredProfessionalService.getHiredProfessionalsForUser(user);
+            return ResponseEntity.ok(list);
+        } catch (Exception e) {
+            Throwable root = e;
+            while (root.getCause() != null && root.getCause() != root) {
+                root = root.getCause();
+            }
+            log.error("Failed to load hired professionals for userId={} roles={}: type={}, rootType={}, message={}",
+                    user.getId(), roles, e.getClass().getName(), root.getClass().getName(), root.getMessage(), e);
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("error", "Unable to load hired professionals right now. Please try again later."));
+        }
     }
 
     private MarketplaceBackendApplication.MarketplaceUser getAuthenticatedUser(Authentication authentication) {
