@@ -94,3 +94,48 @@ CREATE TABLE IF NOT EXISTS email_outbox (
     CONSTRAINT fk_email_outbox_verif FOREIGN KEY (verification_id) REFERENCES user_verifications(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+-- ============================================================================
+-- BUILDBID USER ROLES COLUMN COMPATIBILITY MIGRATION (NON-DESTRUCTIVE)
+-- ============================================================================
+-- IMPORTANT: Run Step A (read-only diagnostics) against the target MySQL
+-- database FIRST and inspect the actual column definition and existing values
+-- BEFORE executing Step B.
+--
+-- Why this exists:
+-- Production signup can fail with:
+--   Data truncated for column 'role' at row 1
+-- on:
+--   INSERT INTO user_roles (user_id, role) VALUES (?, ?)
+-- when an older MySQL user_roles.role column is defined as a restrictive
+-- ENUM (e.g. ENUM('CUSTOMER','SELLER','SERVICE_PROVIDER')) or a VARCHAR
+-- shorter than 16 characters (MATERIAL_SELLER = 15, SERVICE_PROVIDER = 16).
+--
+-- Safety Guarantees:
+-- - Non-destructive: No DROP TABLE, no DELETE, no truncation of existing rows.
+-- - Preserves all existing values, including legacy SELLER and SERVICE_PROVIDER.
+-- - Supports all four canonical roles: CUSTOMER, CONTRACTOR, MATERIAL_SELLER,
+--   PROFESSIONAL (plus legacy SELLER and SERVICE_PROVIDER).
+-- - VARCHAR(50) matches @Column(name = "role", length = 50, nullable = false).
+--
+-- Step A: Pre-migration read-only inspection (RUN FIRST)
+SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE()
+  AND TABLE_NAME = 'user_roles'
+  AND COLUMN_NAME = 'role';
+
+SELECT role, COUNT(*) AS existing_count FROM user_roles GROUP BY role;
+
+-- Step B: Safe non-destructive migration (run ONLY after reviewing Step A)
+-- Converts restrictive ENUM or narrow VARCHAR to VARCHAR(50) NOT NULL without
+-- deleting or rewriting any existing role strings.
+-- ALTER TABLE user_roles MODIFY COLUMN role VARCHAR(50) NOT NULL;
+
+-- Step C: Post-migration verification
+-- SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE
+-- FROM information_schema.COLUMNS
+-- WHERE TABLE_SCHEMA = DATABASE()
+--   AND TABLE_NAME = 'user_roles'
+--   AND COLUMN_NAME = 'role';
+-- SELECT role, COUNT(*) AS verified_count FROM user_roles GROUP BY role;
+

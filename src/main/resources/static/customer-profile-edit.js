@@ -111,7 +111,7 @@
                     if (role === "CONTRACTOR") {
                         window.location.href = "contractor-dashboard.html";
                     } else if (role === "MATERIAL_SELLER" || role === "SELLER") {
-                        window.location.href = "seller index.html";
+                        window.location.href = "seller-dashboard.html";
                     } else {
                         window.location.href = "index.html";
                     }

@@ -115,6 +115,12 @@ public class MaterialOrderController {
                     .body(Map.of("error", "User account not found. Please log in again."));
         }
 
+        if (user.getRoles() == null || !(user.getRoles().contains(MarketplaceBackendApplication.Role.MATERIAL_SELLER)
+                || user.getRoles().contains(MarketplaceBackendApplication.Role.SELLER))) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can view seller orders."));
+        }
+
         List<Map<String, Object>> response = materialOrderService.getUnifiedOrdersForSeller(user);
         return ResponseEntity.ok(response);
     }

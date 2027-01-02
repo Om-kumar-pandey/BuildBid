@@ -76,7 +76,7 @@ document.addEventListener("DOMContentLoaded", async () => {
         if (r === "CONTRACTOR") {
           window.location.href = "contractor-dashboard.html";
         } else if (r === "MATERIAL_SELLER" || r === "SELLER") {
-          window.location.href = "seller index.html";
+          window.location.href = "seller-dashboard.html";
         } else {
           window.location.href = "index.html";
         }
@@ -147,7 +147,7 @@ document.addEventListener("DOMContentLoaded", async () => {
           window.location.href = "contractor-dashboard.html";
           return;
         } else if (activeRole === "MATERIAL_SELLER" || activeRole === "SELLER") {
-          window.location.href = "seller index.html";
+          window.location.href = "seller-dashboard.html";
           return;
         } else {
           window.location.href = "index.html";

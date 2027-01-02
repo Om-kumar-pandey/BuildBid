@@ -921,7 +921,10 @@ function syncIdentityWithStoredSession() {
 
 async function fetchAndUpdateProfile() {
   const token = getCleanToken();
-  if (!token) return;
+  if (!token) {
+    window.location.href = "index.html";
+    return;
+  }
 
   try {
     const res = await fetch(`${getApiBaseUrl()}/api/me`, {
@@ -930,8 +933,25 @@ async function fetchAndUpdateProfile() {
         'Accept': 'application/json'
       }
     });
+    if (res.status === 401 || res.status === 403) {
+      window.location.href = "index.html";
+      return;
+    }
     if (res.ok) {
       const profile = await res.json();
+      if (Array.isArray(profile.roles)) {
+        const hasProRole = profile.roles.some(r => {
+          const rStr = String(typeof r === "string" ? r : r.name || r.authority || "")
+            .replace("ROLE_", "")
+            .trim()
+            .toUpperCase();
+          return rStr === "PROFESSIONAL" || rStr === "SERVICE_PROVIDER";
+        });
+        if (!hasProRole) {
+          window.location.href = "index.html";
+          return;
+        }
+      }
       const name = profile.name || profile.fullName || profile.username || "";
       const location = profile.location || "";
       let cachedUser = null;
@@ -5506,6 +5526,28 @@ function promptLogout() {
 }
 
 window.addEventListener('DOMContentLoaded', () => {
+  // Authoritative client-side pre-check before rendering dashboard
+  const initialToken = getCleanToken();
+  if (!initialToken) {
+    window.location.href = "index.html";
+    return;
+  }
+  try {
+    const rawUser = localStorage.getItem("currentUser") || localStorage.getItem("marketplaceUser");
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      const rawRole = parsed.role || (parsed.roles && parsed.roles[0]) || "";
+      const roleStr = String(typeof rawRole === "string" ? rawRole : rawRole.name || rawRole.authority || "")
+        .replace("ROLE_", "")
+        .trim()
+        .toUpperCase();
+      if (roleStr && roleStr !== "PROFESSIONAL" && roleStr !== "SERVICE_PROVIDER") {
+        window.location.href = "index.html";
+        return;
+      }
+    }
+  } catch (e) {}
+
   // Synchronously sync identity from stored session (zero flash)
   syncIdentityWithStoredSession();
 

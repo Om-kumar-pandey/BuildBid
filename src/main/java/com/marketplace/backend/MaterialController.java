@@ -43,6 +43,10 @@ public class MaterialController {
         }
 
         MarketplaceBackendApplication.MarketplaceUser seller = userOpt.get();
+        if (!isSeller(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can manage seller materials."));
+        }
 
         // 1. Validate Category
         String category = payload.get("category") != null ? payload.get("category").toString().trim() : "";
@@ -187,6 +191,10 @@ public class MaterialController {
         }
 
         MarketplaceBackendApplication.MarketplaceUser seller = userOpt.get();
+        if (!isSeller(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can view seller inventory."));
+        }
         List<Material> materials = materialRepository.findBySellerOrderByCreatedAtDesc(seller);
 
         List<Map<String, Object>> result = new ArrayList<>();
@@ -215,6 +223,10 @@ public class MaterialController {
         }
 
         MarketplaceBackendApplication.MarketplaceUser seller = userOpt.get();
+        if (!isSeller(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can access seller materials."));
+        }
         Optional<Material> matOpt = materialRepository.findById(id);
 
         if (matOpt.isEmpty()) {
@@ -250,6 +262,10 @@ public class MaterialController {
         }
 
         MarketplaceBackendApplication.MarketplaceUser seller = userOpt.get();
+        if (!isSeller(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can modify seller materials."));
+        }
         Optional<Material> matOpt = materialRepository.findById(id);
 
         if (matOpt.isEmpty()) {
@@ -390,6 +406,10 @@ public class MaterialController {
         }
 
         MarketplaceBackendApplication.MarketplaceUser seller = userOpt.get();
+        if (!isSeller(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can modify seller materials."));
+        }
         Optional<Material> matOpt = materialRepository.findById(id);
 
         if (matOpt.isEmpty()) {
@@ -432,6 +452,10 @@ public class MaterialController {
         }
 
         MarketplaceBackendApplication.MarketplaceUser seller = userOpt.get();
+        if (!isSeller(seller)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: Only Material Seller accounts can delete seller materials."));
+        }
         Optional<Material> matOpt = materialRepository.findById(id);
 
         if (matOpt.isEmpty()) {
@@ -477,6 +501,14 @@ public class MaterialController {
         map.put("transportationPolicyEnabled", m.getTransportationPolicyEnabled() != null ? m.getTransportationPolicyEnabled() : false);
         map.put("createdAt", m.getCreatedAt() != null ? m.getCreatedAt().toString() : "");
         return map;
+    }
+
+    private boolean isSeller(MarketplaceBackendApplication.MarketplaceUser user) {
+        if (user == null || user.getRoles() == null) {
+            return false;
+        }
+        return user.getRoles().contains(MarketplaceBackendApplication.Role.MATERIAL_SELLER)
+                || user.getRoles().contains(MarketplaceBackendApplication.Role.SELLER);
     }
 
     @PostMapping("/calculate-transportation")

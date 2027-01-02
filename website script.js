@@ -1515,7 +1515,7 @@ if (signupForm) {
             phone: phone,
             location: userLocation,
             password: password,
-            role: selectedRole.toLowerCase(),
+            role: selectedRole,
             category: selectedRole === "PROFESSIONAL" 
                     ? (profSelect ? profSelect.value : null) 
                     : (selectedRole === "MATERIAL_SELLER" ? (sellerSelect ? sellerSelect.value : null) : null)
@@ -1651,33 +1651,66 @@ if (signupForm) {
                 localStorage.setItem("token", token);
             }
 
+            const backendRoles = (data.roles && data.roles.length > 0) ? Array.from(data.roles) : [selectedRole];
+            const primaryRole = (typeof backendRoles[0] === 'string' ? backendRoles[0] : backendRoles[0].name || selectedRole)
+                .replace("ROLE_", "").toUpperCase();
+
             localStorage.setItem("marketplaceUser", JSON.stringify({
                 username: data.username || username,
-                roles: data.roles && data.roles.length > 0 ? data.roles : [selectedRole]
+                roles: backendRoles
             }));
 
             const signedUpCustomer = {
-                name: name,
-                username: username,
-                email: email,
-                phone: phone,
-                location: userLocation,
-                role: selectedRole,
+                name: data.name || name,
+                username: data.username || username,
+                email: data.email || email,
+                phone: data.phone || phone,
+                location: data.location || userLocation,
+                role: primaryRole,
                 category: registerData.category
             };
 
             localStorage.setItem("currentUser", JSON.stringify(signedUpCustomer));
 
-            showAuthToast("Account Created", `Welcome to BuildBid, ${name}!`, "success", 2500);
+            showAuthToast("Account Created", `Welcome to BuildBid, ${signedUpCustomer.name}!`, "success", 2500);
 
             signupForm.reset();
             closeAuth();
             updateNavbarAuthState();
 
             const pendingUrl = sessionStorage.getItem("pendingRedirect");
+            const pendingRolesJson = sessionStorage.getItem("pendingRequiredRoles");
+            const pendingTitle = sessionStorage.getItem("pendingFeatureTitle");
+            sessionStorage.removeItem("pendingRedirect");
+            sessionStorage.removeItem("pendingRequiredRoles");
+            sessionStorage.removeItem("pendingFeatureTitle");
+
             if (pendingUrl) {
-                sessionStorage.removeItem("pendingRedirect");
-                setTimeout(() => { window.location.href = pendingUrl; }, 700);
+                let isAllowed = true;
+                if (pendingRolesJson) {
+                    try {
+                        const requiredRoles = JSON.parse(pendingRolesJson);
+                        if (Array.isArray(requiredRoles) && requiredRoles.length > 0) {
+                            isAllowed = requiredRoles.includes(primaryRole);
+                        }
+                    } catch (e) {
+                        isAllowed = true;
+                    }
+                }
+                if (pendingUrl.includes("buy material") && (primaryRole === "MATERIAL_SELLER" || primaryRole === "SELLER")) {
+                    isAllowed = false;
+                }
+                if (isAllowed) {
+                    setTimeout(() => { window.location.href = pendingUrl; }, 700);
+                } else {
+                    showAuthToast(
+                        "Role Mismatch",
+                        `Your registered role (${primaryRole}) is not authorized for "${pendingTitle || 'that feature'}". Redirecting to your dashboard.`,
+                        "warning",
+                        5000
+                    );
+                    setTimeout(() => { navigateToDashboard(); }, 1200);
+                }
             } else {
                 setTimeout(() => { navigateToDashboard(); }, 700);
             }

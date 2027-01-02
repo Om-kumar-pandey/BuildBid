@@ -145,7 +145,7 @@ public class MarketplaceBackendApplication {
                 name = "user_roles",
                 joinColumns = @JoinColumn(name = "user_id")
         )
-        @Column(name = "role")
+        @Column(name = "role", length = 50, nullable = false)
         @Enumerated(EnumType.STRING)
         private Set<Role> roles = new HashSet<>();
 
@@ -434,9 +434,16 @@ public class MarketplaceBackendApplication {
         public String createToken(UserDetails user) {
             Date now = new Date();
             Date expiry = new Date(now.getTime() + expiration);
+            java.util.List<String> roles = user.getAuthorities().stream()
+                    .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                    .filter(a -> a != null && !a.isBlank())
+                    .map(a -> a.startsWith("ROLE_") ? a.substring(5) : a)
+                    .distinct()
+                    .collect(Collectors.toList());
 
             return Jwts.builder()
                     .subject(user.getUsername())
+                    .claim("roles", roles)
                     .issuedAt(now)
                     .expiration(expiry)
                     .signWith(key)
@@ -452,6 +459,25 @@ public class MarketplaceBackendApplication {
                     .getSubject();
         }
 
+        public java.util.List<String> extractRoles(String token) {
+            Object raw = Jwts.parser()
+                    .verifyWith(key)
+                    .build()
+                    .parseSignedClaims(token)
+                    .getPayload()
+                    .get("roles");
+            if (raw instanceof java.util.Collection<?> collection) {
+                return collection.stream()
+                        .filter(java.util.Objects::nonNull)
+                        .map(Object::toString)
+                        .map(s -> s.trim().toUpperCase())
+                        .map(s -> s.startsWith("ROLE_") ? s.substring(5) : s)
+                        .filter(s -> !s.isEmpty())
+                        .collect(Collectors.toList());
+            }
+            return null;
+        }
+
         public boolean isValid(String token, UserDetails user) {
             try {
                 var claims = Jwts.parser()
@@ -465,6 +491,32 @@ public class MarketplaceBackendApplication {
                         && user.isEnabled();
                 if (!basicValid) {
                     return false;
+                }
+
+                // If the token embeds a roles claim, verify every claimed role matches
+                // the user's current trusted database-backed authorities.
+                // Tokens issued before this claim was introduced (roles == null) remain
+                // valid until expiration and still derive authorities exclusively from DB.
+                Object rawRoles = claims.get("roles");
+                if (rawRoles != null) {
+                    if (!(rawRoles instanceof java.util.Collection<?> claimedCollection) || claimedCollection.isEmpty()) {
+                        return false;
+                    }
+                    Set<String> dbRoles = user.getAuthorities().stream()
+                            .map(org.springframework.security.core.GrantedAuthority::getAuthority)
+                            .filter(java.util.Objects::nonNull)
+                            .map(a -> a.toUpperCase())
+                            .map(a -> a.startsWith("ROLE_") ? a.substring(5) : a)
+                            .collect(Collectors.toSet());
+                    Set<String> claimedRoles = claimedCollection.stream()
+                            .filter(java.util.Objects::nonNull)
+                            .map(Object::toString)
+                            .map(s -> s.trim().toUpperCase())
+                            .map(s -> s.startsWith("ROLE_") ? s.substring(5) : s)
+                            .collect(Collectors.toSet());
+                    if (claimedRoles.isEmpty() || !dbRoles.equals(claimedRoles)) {
+                        return false;
+                    }
                 }
 
                 if (user instanceof CustomUserDetails customUser) {
@@ -527,6 +579,7 @@ public class MarketplaceBackendApplication {
         @Override
         public UserDetails loadUserByUsername(String email) throws UsernameNotFoundException {
             MarketplaceUser user = repository.findByEmail(email)
+                    .or(() -> repository.findByEmailIgnoreCase(email))
                     .orElseGet(() -> repository.findByUsername(email)
                             .orElseThrow(() -> new UsernameNotFoundException("Please sign up first, then login.")));
 
@@ -726,6 +779,9 @@ public class MarketplaceBackendApplication {
                             .requestMatchers("/api/professional/activity", "/api/professional/activity/**").hasAnyRole("PROFESSIONAL", "SERVICE_PROVIDER")
                             .requestMatchers("/api/professional/account", "/api/professional/account/**").hasAnyRole("PROFESSIONAL", "SERVICE_PROVIDER")
                             .requestMatchers("/api/contractor/**").hasRole("CONTRACTOR")
+                            .requestMatchers(HttpMethod.POST, "/api/seller/materials/calculate-transportation").authenticated()
+                            .requestMatchers("/api/seller/materials", "/api/seller/materials/**").hasAnyRole("MATERIAL_SELLER", "SELLER")
+                            .requestMatchers(HttpMethod.GET, "/api/material-orders/seller").hasAnyRole("MATERIAL_SELLER", "SELLER")
                             .requestMatchers("/api/verification/**").authenticated()
                             .anyRequest().authenticated()
                     )
@@ -763,11 +819,12 @@ public class MarketplaceBackendApplication {
 
 
     // ========================================================
-    // AUTH SERVICE (FIXED: REMOVED STRICT ROLE MISMATCH BLOCK)
+    // AUTH SERVICE (STRICT FOUR-ROLE REGISTRATION & LOGIN)
     // ========================================================
 
     @Service
     public static class AuthService {
+        private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(AuthService.class);
         private final UserRepository repository;
         private final PasswordEncoder passwordEncoder;
         private final AuthenticationManager authenticationManager;
@@ -788,8 +845,12 @@ public class MarketplaceBackendApplication {
             this.verificationService = verificationService;
         }
 
+        @org.springframework.transaction.annotation.Transactional
         public AuthResponse register(RegisterRequest request) {
             String email = request.email().trim().toLowerCase();
+
+            // Strict validation against the four canonical BuildBid roles BEFORE writing any row
+            Role role = parseCanonicalRole(request.role(), true);
 
             // STRICT GLOBAL ONE EMAIL = ONE BUILDBID ACCOUNT CHECK ACROSS ALL ROLES
             if (repository.existsByEmail(email) || repository.existsByEmailIgnoreCase(email)) {
@@ -804,7 +865,6 @@ public class MarketplaceBackendApplication {
                 throw new IllegalArgumentException("Username already exists. Please choose a different username.");
             }
 
-            Role role = mapFrontendRole(request.role());
             Set<Role> roles = new HashSet<>();
             roles.add(role);
 
@@ -833,8 +893,20 @@ public class MarketplaceBackendApplication {
             try {
                 savedUser = repository.saveAndFlush(user);
             } catch (org.springframework.dao.DataIntegrityViolationException ex) {
-                // Handle concurrent registration race-condition gracefully without exposing database constraints
-                throw new IllegalArgumentException("This email already exists. Try another email.");
+                Throwable root = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause() : ex;
+                String rootMsg = root.getMessage() != null ? root.getMessage().toLowerCase() : "";
+                if (rootMsg.contains("data truncated") || rootMsg.contains("too long") || rootMsg.contains("value too long")) {
+                    log.error("[AuthService] Role/column storage failure during registration for role={}: {}", role, root.getMessage());
+                    throw new IllegalStateException("Registration failed due to database role column incompatibility. Please contact support.");
+                }
+                if (rootMsg.contains("duplicate") || rootMsg.contains("unique") || rootMsg.contains("constraint")) {
+                    if (rootMsg.contains("username")) {
+                        throw new IllegalArgumentException("Username already exists. Please choose a different username.");
+                    }
+                    throw new IllegalArgumentException("This email already exists. Try another email.");
+                }
+                log.error("[AuthService] Data integrity failure during registration for role={}: {}", role, root.getMessage());
+                throw new IllegalStateException("Registration could not be completed due to a database constraint error.");
             }
 
             if (verificationService != null) {
@@ -852,6 +924,9 @@ public class MarketplaceBackendApplication {
         }
 
         public AuthResponse login(LoginRequest request) {
+            // Strict validation: role is mandatory and must be one of the four canonical BuildBid roles
+            Role requestedRole = parseCanonicalRole(request.role(), false);
+
             String email = request.email().trim().toLowerCase();
 
             if (!repository.existsByEmail(email) && !repository.existsByEmailIgnoreCase(email)) {
@@ -876,28 +951,28 @@ public class MarketplaceBackendApplication {
                     .or(() -> repository.findByEmailIgnoreCase(email))
                     .orElseThrow(() -> new UsernameNotFoundException("Please sign up first, then login."));
 
-            // STRICT FOUR-ROLE LOGIN VALIDATION
-            if (request.role() != null && !request.role().isBlank()) {
-                Role requestedRole = mapFrontendRole(request.role());
-                boolean roleMatched = false;
-                for (Role userRole : user.getRoles()) {
+            // STRICT FOUR-ROLE LOGIN VALIDATION (with legacy SELLER / SERVICE_PROVIDER stored-row compatibility)
+            Set<Role> storedRoles = user.getRoles();
+            boolean roleMatched = false;
+            if (storedRoles != null && !storedRoles.isEmpty()) {
+                for (Role userRole : storedRoles) {
                     if (userRole == requestedRole) {
                         roleMatched = true;
                         break;
                     }
-                    if (requestedRole == Role.MATERIAL_SELLER && (userRole == Role.SELLER || userRole == Role.MATERIAL_SELLER)) {
+                    if (requestedRole == Role.MATERIAL_SELLER && userRole == Role.SELLER) {
                         roleMatched = true;
                         break;
                     }
-                    if (requestedRole == Role.PROFESSIONAL && (userRole == Role.SERVICE_PROVIDER || userRole == Role.PROFESSIONAL)) {
+                    if (requestedRole == Role.PROFESSIONAL && userRole == Role.SERVICE_PROVIDER) {
                         roleMatched = true;
                         break;
                     }
                 }
+            }
 
-                if (!roleMatched) {
-                    throw new IllegalArgumentException("Selected role does not match the role registered with this account.");
-                }
+            if (!roleMatched) {
+                throw new IllegalArgumentException("Selected role does not match the role registered with this account.");
             }
 
             UserDetails userDetails = createUserDetails(user);
@@ -906,22 +981,24 @@ public class MarketplaceBackendApplication {
             return createResponse(token, user);
         }
 
-        private Role mapFrontendRole(String frontendRole) {
-            if (frontendRole == null || frontendRole.isBlank()) {
-                return Role.CUSTOMER;
+        private Role parseCanonicalRole(String rawRole, boolean isRegistration) {
+            if (rawRole == null || rawRole.isBlank()) {
+                throw new IllegalArgumentException(isRegistration
+                        ? "Role is required. Please select CUSTOMER, CONTRACTOR, MATERIAL_SELLER, or PROFESSIONAL."
+                        : "Login role is required. Please select CUSTOMER, CONTRACTOR, MATERIAL_SELLER, or PROFESSIONAL.");
             }
-            String formatted = frontendRole.trim().toLowerCase().replace(" ", "_");
+            String formatted = rawRole.trim().toUpperCase().replace("-", "_").replace(" ", "_");
+            if (formatted.startsWith("ROLE_")) {
+                formatted = formatted.substring(5);
+            }
             return switch (formatted) {
-                case "customer", "homeowner" -> Role.CUSTOMER;
-                case "contractor" -> Role.CONTRACTOR;
-                case "material_seller", "materialseller", "seller" -> Role.MATERIAL_SELLER;
-                case "professional", "service_provider" -> Role.PROFESSIONAL;
-                default -> {
-                    if (formatted.contains("contractor")) yield Role.CONTRACTOR;
-                    if (formatted.contains("material") || formatted.contains("seller")) yield Role.MATERIAL_SELLER;
-                    if (formatted.contains("profess") || formatted.contains("service")) yield Role.PROFESSIONAL;
-                    yield Role.CUSTOMER;
-                }
+                case "CUSTOMER" -> Role.CUSTOMER;
+                case "CONTRACTOR" -> Role.CONTRACTOR;
+                case "MATERIAL_SELLER", "MATERIALSELLER" -> Role.MATERIAL_SELLER;
+                case "PROFESSIONAL" -> Role.PROFESSIONAL;
+                default -> throw new IllegalArgumentException(
+                        "Invalid role selected. Supported roles are: CUSTOMER, CONTRACTOR, MATERIAL_SELLER, PROFESSIONAL."
+                );
             };
         }
 

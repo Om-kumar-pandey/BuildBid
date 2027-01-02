@@ -51,7 +51,11 @@ function getLoggedInContractor() {
   const user = JSON.parse(rawData);
 
   // Validate Contractor Role
-  const userRole = (user.role || (user.roles && user.roles[0]) || "").toUpperCase();
+  const rawPrimaryRole = user.role || (user.roles && user.roles[0]) || "";
+  const userRole = String(typeof rawPrimaryRole === "string" ? rawPrimaryRole : rawPrimaryRole.name || rawPrimaryRole.authority || "")
+    .replace("ROLE_", "")
+    .trim()
+    .toUpperCase();
   if (userRole && userRole !== "CONTRACTOR") {
     alert("Access Denied: This dashboard is reserved for Contractors only!");
     window.location.href = "index.html";
@@ -59,6 +63,46 @@ function getLoggedInContractor() {
   }
 
   return user;
+}
+
+async function verifyContractorSession() {
+  const token = getCleanToken();
+  if (!token) {
+    window.location.href = "index.html";
+    return false;
+  }
+  try {
+    const res = await fetch(`${API_BASE_URL}/api/me`, {
+      method: "GET",
+      headers: {
+        "Authorization": `Bearer ${token}`,
+        "Accept": "application/json"
+      }
+    });
+    if (res.status === 401 || res.status === 403) {
+      window.location.href = "index.html";
+      return false;
+    }
+    if (res.ok) {
+      const profile = await res.json();
+      const rolesList = Array.isArray(profile.roles) ? profile.roles : [];
+      const hasContractorRole = rolesList.some(r => {
+        const rStr = String(typeof r === "string" ? r : r.name || r.authority || "")
+          .replace("ROLE_", "")
+          .trim()
+          .toUpperCase();
+        return rStr === "CONTRACTOR";
+      });
+      if (!hasContractorRole) {
+        window.location.href = "index.html";
+        return false;
+      }
+    }
+    return true;
+  } catch (e) {
+    console.warn("Contractor session verification network warning:", e);
+    return true;
+  }
 }
 
 // 2. Render Profile & Dynamic Stats
@@ -744,7 +788,11 @@ document.addEventListener("DOMContentLoaded", () => {
   const contractor = getLoggedInContractor();
   if (contractor) {
     renderContractorDashboard(contractor);
-    loadContractorProjects();
+    verifyContractorSession().then(ok => {
+      if (ok) {
+        loadContractorProjects();
+      }
+    });
   }
   setupProfilePhotoEditor();
   loadContractorNotifications();

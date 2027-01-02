@@ -142,6 +142,16 @@ public class DatabaseSchemaMigrationService implements ApplicationRunner {
                         "Email outbox migration failed: " + outboxEx.getMessage());
             }
 
+            try {
+                ensureUserRolesColumnCompatibility(conn, metaData, isH2);
+            } catch (SQLException roleColEx) {
+                log.error("user_roles.role schema compatibility migration DDL failed [SQLState: {}, ErrorCode: {}]: {}. " +
+                          "Inspect SHOW CREATE TABLE user_roles and run the user_roles block in src/main/resources/schema-update.sql manually.",
+                        roleColEx.getSQLState(), roleColEx.getErrorCode(), roleColEx.getMessage(), roleColEx);
+                return new MigrationResult(MigrationStatus.FAILED, false, false,
+                        "user_roles.role migration failed: " + roleColEx.getMessage());
+            }
+
             boolean ordersTableExists = tableExists(conn, metaData, "material_orders");
             boolean itemsTableExists = tableExists(conn, metaData, "material_order_items");
 
@@ -318,6 +328,81 @@ public class DatabaseSchemaMigrationService implements ApplicationRunner {
             }
             log.info("Executed CREATE TABLE IF NOT EXISTS email_outbox.");
         }
+    }
+
+    /**
+     * Non-destructively verifies that user_roles.role can store all four canonical BuildBid roles
+     * (CUSTOMER, CONTRACTOR, MATERIAL_SELLER, PROFESSIONAL) as well as legacy roles
+     * (SELLER, SERVICE_PROVIDER). When invoked with auto-migration enabled (or force=true),
+     * widens a restrictive ENUM or narrow VARCHAR(< 50) to VARCHAR(50) without
+     * dropping tables or modifying existing rows.
+     */
+    public void ensureUserRolesColumnCompatibility(Connection conn, DatabaseMetaData metaData, boolean isH2) throws SQLException {
+        if (!tableExists(conn, metaData, "user_roles")) {
+            return;
+        }
+
+        if (isH2) {
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT DATA_TYPE, CHARACTER_MAXIMUM_LENGTH FROM information_schema.COLUMNS " +
+                    "WHERE LOWER(TABLE_NAME) = 'user_roles' AND LOWER(COLUMN_NAME) = 'role'")) {
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next()) {
+                        String dataType = rs.getString("DATA_TYPE");
+                        long maxLen = rs.getLong("CHARACTER_MAXIMUM_LENGTH");
+                        boolean tooNarrow = dataType == null
+                                || dataType.toLowerCase().contains("enum")
+                                || (maxLen > 0 && maxLen < 50);
+                        if (tooNarrow) {
+                            try (Statement stmt = conn.createStatement()) {
+                                stmt.execute("ALTER TABLE user_roles ALTER COLUMN role VARCHAR(50) NOT NULL");
+                            }
+                            log.info("Migrated H2 user_roles.role to VARCHAR(50) NOT NULL.");
+                        }
+                    }
+                }
+            }
+            return;
+        }
+
+        // MySQL: inspect information_schema.COLUMNS for exact COLUMN_TYPE (ENUM vs VARCHAR(N))
+        String columnType = null;
+        String dataType = null;
+        long maxLen = 0;
+        String isNullable = "YES";
+        try (PreparedStatement ps = conn.prepareStatement(
+                "SELECT COLUMN_TYPE, DATA_TYPE, CHARACTER_MAXIMUM_LENGTH, IS_NULLABLE " +
+                "FROM information_schema.COLUMNS " +
+                "WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'user_roles' AND LOWER(COLUMN_NAME) = 'role'")) {
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    columnType = rs.getString("COLUMN_TYPE");
+                    dataType = rs.getString("DATA_TYPE");
+                    maxLen = rs.getLong("CHARACTER_MAXIMUM_LENGTH");
+                    isNullable = rs.getString("IS_NULLABLE");
+                }
+            }
+        }
+
+        if (columnType == null || dataType == null) {
+            return;
+        }
+
+        String lowerDataType = dataType.toLowerCase();
+        boolean isEnum = lowerDataType.contains("enum");
+        boolean isNarrowVarchar = lowerDataType.contains("varchar") && maxLen < 50;
+        if (!isEnum && !isNarrowVarchar) {
+            return;
+        }
+
+        // Preserve existing rows even if NULL values existed historically
+        String nullabilityClause = "YES".equalsIgnoreCase(isNullable) ? "NULL" : "NOT NULL";
+        log.info("Detected incompatible user_roles.role column (COLUMN_TYPE={}, maxLen={}). Widening safely to VARCHAR(50) {}...",
+                columnType, maxLen, nullabilityClause);
+        try (Statement stmt = conn.createStatement()) {
+            stmt.execute("ALTER TABLE user_roles MODIFY COLUMN role VARCHAR(50) " + nullabilityClause);
+        }
+        log.info("Migrated MySQL user_roles.role from {} to VARCHAR(50) {}.", columnType, nullabilityClause);
     }
 
     public boolean tableExists(Connection conn, DatabaseMetaData meta, String tableName) throws SQLException {
